@@ -20,10 +20,35 @@
   },
   "build": {
     "appId": "com.worldsphere.maker",
-    "files": ["main.js", "preload.js", "app/**"],
-    "win": { "target": "nsis" },
-    "nsis": { "oneClick": false, "perMachine": false, "allowToChangeInstallationDirectory": true },
-    "fileAssociations": [{ "ext": "worldsphere", "name": "Worldsphere world", "description": "Worldsphere world", "role": "Editor" }],
-    "publish": [{ "provider": "github", "owner": "sleeperstakes", "repo": "worldsphere", "releaseType": "release" }]
+    "files": [
+      "main.js",
+      "preload.js",
+      "app/**"
+    ],
+    "win": {
+      "target": "nsis"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "artifactName": "Worldsphere-Maker-Setup-${version}.${ext}"
+    },
+    "fileAssociations": [
+      {
+        "ext": "worldsphere",
+        "name": "Worldsphere world",
+        "description": "Worldsphere world",
+        "role": "Editor"
+      }
+    ],
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "sleeperstakes",
+        "repo": "worldsphere",
+        "releaseType": "release"
+      }
+    ]
   }
 }
