@@ -17,6 +17,14 @@ jobs:
         with:
           node-version: 22
       - run: npm ci
+      # The release and its tag are made first; the builder then uploads the installer into it.
+      - name: Create the release if it does not exist
+        shell: bash
+        run: |
+          v=$(node -p "require('./package.json').version")
+          gh release view "v$v" >/dev/null 2>&1 || gh release create "v$v" --target "$GITHUB_SHA" --title "Worldsphere Maker $v" --notes "Version $v"
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - run: npx electron-builder --win nsis --publish always
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
