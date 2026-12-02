@@ -1,7 +1,11 @@
 name: Build and release
+# Builds the Windows installer and publishes it as release v<version>.
+# Runs when the version in package.json changes on main, or when started by hand from the Actions tab.
 on:
   push:
-    tags: ['v*']
+    branches: [main]
+    paths: ['package.json', '.github/workflows/release.yml']
+  workflow_dispatch:
 permissions:
   contents: write
 jobs:

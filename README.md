@@ -17,8 +17,8 @@ Worlds are saved as `.worldsphere` files. Double-clicking one opens it in the ap
 - `app/` the built pages the app loads (`index.html` is the Maker, `viewer.html` the read-only Viewer)
 - `src/` the sources those pages are built from (`python3 build.py` inside a folder holding them writes `index.html` and `viewer.html`)
 - `main.js`, `preload.js` the desktop shell
-- `.github/workflows/release.yml` builds the Windows installer and publishes a release when a `v*` tag is pushed
+- `.github/workflows/release.yml` builds the Windows installer and publishes a release when the version in `package.json` changes on `main`
 
 ## Releasing a new version
 
-Raise `version` in `package.json`, commit, then push a tag of the same number, for example `v1.0.1`.
+Raise `version` in `package.json` and push to `main`. The build publishes release `v<version>` itself; installed copies then offer the update.
