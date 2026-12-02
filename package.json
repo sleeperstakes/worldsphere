@@ -1,0 +1,29 @@
+{
+  "name": "worldsphere-maker",
+  "productName": "Worldsphere Maker",
+  "version": "1.0.0",
+  "description": "Build, simulate and view whole-planet maps.",
+  "author": "Worldsphere",
+  "license": "UNLICENSED",
+  "private": true,
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --win nsis"
+  },
+  "dependencies": {
+    "electron-updater": "^6.8.11"
+  },
+  "devDependencies": {
+    "electron": "^45.6.0",
+    "electron-builder": "^26.18.0"
+  },
+  "build": {
+    "appId": "com.worldsphere.maker",
+    "files": ["main.js", "preload.js", "app/**"],
+    "win": { "target": "nsis" },
+    "nsis": { "oneClick": false, "perMachine": false, "allowToChangeInstallationDirectory": true },
+    "fileAssociations": [{ "ext": "worldsphere", "name": "Worldsphere world", "description": "Worldsphere world", "role": "Editor" }],
+    "publish": [{ "provider": "github", "owner": "sleeperstakes", "repo": "worldsphere", "releaseType": "release" }]
+  }
+}

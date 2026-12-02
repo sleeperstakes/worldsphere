@@ -1,0 +1,223 @@
+/* ---------- Painted layers: biomes and rainfall drawn by hand, sitting on top of the simulation ---------- */
+var bioOv=new Uint8Array(N), dP=new Float32Array(CN), bioDirty=false, rainDirty=false, lastLayerFlush=0, layerTimer=0;
+function fixBio(){ for(var i=0;i<N;i++) if(bioOv[i]>BIO.length) bioOv[i]=BIO.length; }   // worlds saved when there were three wastelands
+var cSin=new Float32Array(CW), cCos=new Float32Array(CW);
+(function(){ for(var i=0;i<CW;i++){ var a=((i+0.5)/CW-0.5)*2*Math.PI; cSin[i]=Math.sin(a); cCos[i]=Math.cos(a); } })();
+function forBrush(c,GW,GH,sinT,cosT,cb){   // calls cb for every cell under the brush on a grid of any size; cb(-1,..,y) marks the start of a row
+  var size=S.brush.size, r=size*RAD, cr=Math.cos(r), sr=Math.sin(r), invC=1/(1-cr);
+  var lat=Math.asin(Math.max(-1,Math.min(1,c[1])))/RAD, lon=Math.atan2(c[0],c[2])/RAD;
+  var y0=Math.max(0,Math.floor((0.5-(lat+size)/180)*GH)), y1=Math.min(GH-1,Math.ceil((0.5-(lat-size)/180)*GH)), xc=Math.floor((lon/360+0.5)*GW);
+  for(var y=y0;y<=y1;y++){ var la=(0.5-(y+0.5)/GH)*Math.PI, cl=Math.cos(la), sl=Math.sin(la), full=cl<=sr*1.05, half=full?GW:Math.ceil(Math.asin(Math.min(1,sr/cl))/(2*Math.PI)*GW)+1;
+    if(half*2+1>=GW) full=true; var from=full?0:xc-half, to=full?GW-1:xc+half; cb(-1,0,0,y);
+    for(var k=from;k<=to;k++){ var x=((k%GW)+GW)%GW, dot=cl*sinT[x]*c[0]+sl*c[1]+cl*cosT[x]*c[2]; if(dot<cr) continue; var f=1-(1-dot)*invC; if(f>0) cb(y*GW+x,f*f,x,y); } }
+}
+function stampLayer(c,pressure){
+  if(S.pmode==="biome"){ var val=S.pbio;
+    forBrush(c,TW,TH,sinLon,cosLon,function(i,f,x,y){ if(i<0){ if(stroke&&!stroke.rows.has(y)) stroke.rows.set(y,bioOv.slice(y*TW,y*TW+TW)); return; } bioOv[i]=val; }); bioDirty=true; }
+  else { var amt=S.brush.str/100*350*pressure, wipe=Math.min(1,S.brush.str/100*1.5), tool=S.prain;
+    forBrush(c,CW,CH,cSin,cCos,function(i,f,x,y){ if(i<0){ if(stroke&&!stroke.rows.has(y)) stroke.rows.set(y,dP.slice(y*CW,y*CW+CW)); return; }
+      var v=dP[i]; if(tool==="wet") v+=amt*f; else if(tool==="dry") v-=amt*f; else v*=(1-wipe*f); dP[i]=v>8000?8000:v<-8000?-8000:v; }); rainDirty=true; }
+  flushLayers(false);
+}
+function applyRain(){ if(!clim) return; var P0=clim.P0, P=clim.P, d=clim.data; for(var i=0;i<CN;i++){ var v=P0[i]+dP[i]; v=v<0?0:v>8000?8000:v; P[i]=v; d[i*4+2]=v; } if(gView) gView.setClimate(d); }
+function flushLayers(now){   // send painted changes to the map; while a stroke is in progress, at most about ten times a second
+  var t=performance.now(); if(!now&&t-lastLayerFlush<90){ clearTimeout(layerTimer); layerTimer=setTimeout(function(){ flushLayers(true); render(true); },100); return; }
+  lastLayerFlush=t; if(bioDirty){ if(gView) gView.setBio(bioOv); bioDirty=false; } if(rainDirty){ applyRain(); rainDirty=false; }
+}
+function bioAt(i,T,amp,P){ var o=bioOv[i]; return o?o-1:biomeId(T,amp,P); }
+function calcShares(){   // shares of land, measured on the same pixels and with the same rules the map is drawn with, weighted by true area on the sphere
+  if(!clim) return; var sh=clim.shares, lt=0, good=0, x,y,i; sh.fill(0);
+  for(y=1;y<TH-1;y+=2){ var wq=cosLat[y], row=y*TW, crow=(y>>2)*CW; for(x=0;x<TW;x+=2){ i=row+x; var e=h[i]-S.sea; if(e<0){ if(S.dry){ sh[11]+=wq; lt+=wq; } continue; } var ci=crow+(x>>2), Te=clim.T[ci]-65*e, am=clim.amp[ci], P=clim.P[ci]; lt+=wq;
+    var bid=bioAt(i,Te,am,P); sh[bid]+=wq; if(bid>=NATURAL) continue;
+    var slp=Math.hypot(h[row+(x+1)%TW]-h[row+(x+TW-1)%TW],h[i-TW]-h[i+TW])/2, rv=rivData?rivData[i]/255:0;
+    if(habScore(Te,am,P,e,slp,rv,1-clim.cont[ci])>=0.55) good+=wq; } }
+  for(i=0;i<sh.length;i++) sh[i]/=lt||1; clim.good=good/(lt||1);
+}
+var layerSave=0;
+function saveLayersSoon(){ clearTimeout(layerSave); layerSave=setTimeout(function(){ idbPut("bio",bioOv.buffer.slice(0)); idbPut("dp",dP.buffer.slice(0)); },5000); }
+function clearLayers(){ bioOv.fill(0); dP.fill(0); if(gView) gView.setBio(bioOv); applyRain(); calcShares(); saveLayersSoon(); }
+function undoLayer(u){
+  if(u.kind==="biome"){ u.rows.forEach(function(r,y){ bioOv.set(r,y*TW); }); if(gView) gView.setBio(bioOv); }
+  else { u.rows.forEach(function(r,y){ dP.set(r,y*CW); }); applyRain(); }
+  calcShares(); legend(); saveLayersSoon(); render(true);
+}
+function seaName(t){ return S.dry?BIO[11][0]:(t<-7?"Sea ice":"Sea"); }
+function guessClimate(latDeg,e){ var ay=Math.abs(Math.sin(latDeg*RAD)), g0=(Math.abs(latDeg)-24)/9; return [28-48*Math.pow(ay,2.2)-65*Math.max(e,0),0.8+Math.min(1,Math.abs(latDeg)/65)*15,950-650*Math.exp(-g0*g0)]; }
+
+/* paint toolbar: what to paint */
+(function(){ var s=$("pBio"), o=document.createElement("option"); o.value="0"; o.textContent="Back to simulated"; s.appendChild(o);
+  BIO.forEach(function(b,k){ o=document.createElement("option"); o.value=String(k+1); o.textContent=b[0]; s.appendChild(o); }); })();
+function syncPaint(){
+  $("toolbar").dataset.mode=S.pmode; $("pMode").value=S.pmode; $("pBio").value=String(S.pbio);
+  ["rWet","rDry","rReset"].forEach(function(id){ var el=$(id); el.setAttribute("aria-pressed",el.dataset.rtool===S.prain?"true":"false"); });
+  $("layerNote").textContent="";
+}
+$("pMode").addEventListener("change",function(){ S.pmode=this.value; syncPaint();
+  if(S.pmode!=="terrain"){ if(!clim) say("Simulate the climate first. Painted biomes and rainfall sit on top of it."); else setView(S.pmode==="biome"?"biome":"rain"); } });
+$("pBio").addEventListener("change",function(){ S.pbio=+this.value; syncPaint(); });
+["rWet","rDry","rReset"].forEach(function(id){ $(id).addEventListener("click",function(){ S.prain=this.dataset.rtool; syncPaint(); }); });
+$("clearPaint").addEventListener("click",function(){ clearLayers(); legend(); render(true); say("Painted biomes and rainfall removed"); });
+
+/* ---------- Pins ---------- */
+var pinSel=-1, pinMode="", gPinEls=[], fPinEls=[];
+function proj(lat,lon,g){
+  var f=lat*RAD,l=lon*RAD,f0=view.lat*RAD,l0=view.lon*RAD, x=Math.cos(f)*Math.sin(l), y=Math.sin(f), z=Math.cos(f)*Math.cos(l);
+  var x1=x*Math.cos(l0)-z*Math.sin(l0), z1=x*Math.sin(l0)+z*Math.cos(l0), y2=y*Math.cos(f0)-z1*Math.sin(f0), z2=y*Math.sin(f0)+z1*Math.cos(f0);
+  return {x:g.cx+x1*g.R, y:g.cy-y2*g.R, vis:z2>0.04};
+}
+function fmtLL(p){ return Math.abs(p.lat).toFixed(1)+"°"+(p.lat>=0?"N":"S")+", "+Math.abs(p.lon).toFixed(1)+"°"+(p.lon>=0?"E":"W"); }
+function buildPins(){
+  var gp=$("gPins"), fp=$("fPins"), ul=$("pinList"); gp.innerHTML=""; fp.innerHTML=""; ul.innerHTML=""; gPinEls=[]; fPinEls=[];
+  S.pins.forEach(function(p,i){
+    [gp,fp].forEach(function(layer,k){ var b=document.createElement("button"); b.type="button"; b.className="pin"+(i===pinSel?" sel":""); b.setAttribute("aria-label",p.name);
+      var d=document.createElement("span"); d.className="dot"; b.appendChild(d); var t=document.createElement("span"); t.className="lbl"; t.textContent=p.name; b.appendChild(t);
+      b.addEventListener("click",function(ev){ ev.stopPropagation(); if(!pinMode) selectPin(i,k===1); }); layer.appendChild(b); (k?fPinEls:gPinEls).push(b); });
+    var li=document.createElement("li"), lb=document.createElement("button"); lb.type="button"; lb.className=i===pinSel?"sel":""; lb.textContent=p.name; lb.addEventListener("click",function(){ selectPin(i,true); }); li.appendChild(lb); ul.appendChild(li);
+  });
+  if(!S.pins.length){ var e=document.createElement("li"); e.className="small"; e.textContent=VIEWER?"This world has no locations marked.":"No pins yet. Press Add pin, then click the globe or the flat map."; ul.appendChild(e); }
+}
+function placePins(){
+  if(!gPinEls.length) return; var g=geom(), fw=fWrap.clientWidth, fh=fWrap.clientHeight;
+  S.pins.forEach(function(p,i){ var q=proj(p.lat,p.lon,g), ge=gPinEls[i], fe=fPinEls[i]; if(!ge) return;
+    ge.style.display=q.vis?"":"none"; ge.style.transform="translate("+q.x.toFixed(1)+"px,"+q.y.toFixed(1)+"px)";
+    fe.style.transform="translate("+((p.lon/360+.5)*fw).toFixed(1)+"px,"+((.5-p.lat/180)*fh).toFixed(1)+"px)"; });
+}
+function showPin(){
+  var p=S.pins[pinSel]; $("pinBox").hidden=!p; if(!p) return;
+  $("pnName").value=p.name; $("pnNote").value=p.note||""; $("pnFile").value=p.file||""; $("pnPos").textContent=fmtLL(p);
+  var a=$("pnLink"); a.href="obsidian://open?vault="+encodeURIComponent(S.vault)+"&file="+encodeURIComponent(p.file||p.name); $("pnUrl").textContent=a.href;
+}
+function selectPin(i,centre){ pinSel=i; var p=S.pins[i]; if(p&&centre){ view.lon=p.lon; view.lat=Math.max(-89,Math.min(89,p.lat)); } buildPins(); showPin(); render(); }
+function setPinMode(m){ pinMode=m; $("pinAdd").setAttribute("aria-pressed",m==="add"?"true":"false"); $("pnMove").setAttribute("aria-pressed",m==="move"?"true":"false");
+  if(m&&dragPaint){ dragPaint=false; applyDrag(); }
+  if(m) say(m==="add"?"Click the globe or the flat map to place the new pin.":"Click the globe or the flat map to move this pin."); }
+function pinAt(ll){
+  if(pinMode==="add"){ S.pins.push({name:"New location",note:"",file:"",lat:ll.lat,lon:ll.lon}); setPinMode(""); saveSettings(); selectPin(S.pins.length-1,false); $("pnName").focus(); $("pnName").select(); say("Pin placed"); }
+  else if(pinMode==="move"&&S.pins[pinSel]){ S.pins[pinSel].lat=ll.lat; S.pins[pinSel].lon=ll.lon; setPinMode(""); saveSettings(); showPin(); render(); say("Pin moved"); }
+}
+$("pinAdd").addEventListener("click",function(){ setPinMode(pinMode==="add"?"":"add"); });
+$("pnMove").addEventListener("click",function(){ setPinMode(pinMode==="move"?"":"move"); });
+$("pnDel").addEventListener("click",function(){ if(!S.pins[pinSel]) return; S.pins.splice(pinSel,1); pinSel=-1; setPinMode(""); saveSettings(); buildPins(); showPin(); render(); });
+["pnName","pnNote","pnFile"].forEach(function(id){ $(id).addEventListener("input",function(){ var p=S.pins[pinSel]; if(!p) return; p.name=$("pnName").value; p.note=$("pnNote").value; p.file=$("pnFile").value; saveSettings(); buildPins(); showPin(); render(); }); });
+$("vault").addEventListener("input",function(){ S.vault=this.value; saveSettings(); showPin(); });
+
+/* ---------- Click a point: everything known about it ---------- */
+var infoLL=null;
+function infoRows(ll){
+  var x=Math.min(TW-1,Math.max(0,Math.floor((ll.lon/360+0.5)*TW))), y=Math.min(TH-1,Math.max(0,Math.floor((0.5-ll.lat/180)*TH))), i=y*TW+x, e=h[i]-S.sea, land=e>=0, rows=[];
+  rows.push(["Position",fmtLL(ll)]);
+  rows.push([land?"Height":"Depth",Math.round(Math.abs(e)*METRES).toLocaleString()+" m "+(land?"above":"below")+(S.dry?" the old sea level":" sea level")]);
+  var sl=Math.hypot(h[y*TW+(x+1)%TW]-h[y*TW+(x+TW-1)%TW],h[Math.max(0,y-1)*TW+x]-h[Math.min(TH-1,y+1)*TW+x])/2;
+  if(land) rows.push(["Terrain",sl<0.003?"Flat":sl<0.008?"Rolling":sl<0.02?"Hilly":"Steep"]);
+  var waste=bioOv[i]-1>=NATURAL;
+  if(clim){
+    var ci=(y>>2)*CW+(x>>2), T=clim.T[ci]-(land?65*e:0), amp=clim.amp[ci], P=clim.P[ci], d=dP[ci];
+    rows.push(["Biome",land?BIO[bioAt(i,T,amp,P)][0]+(bioOv[i]?" (painted; the climate alone would give "+BIO[biomeId(T,amp,P)][0].toLowerCase()+")":""):seaName(clim.T[ci])]);
+    rows.push(["Temperature",Math.round(T)+" °C on average, "+Math.round(T-amp)+" to "+Math.round(T+amp)+" °C over the year"]);
+    rows.push(["Rainfall",(Math.round(P/10)*10).toLocaleString()+" mm a year"+(Math.abs(d)>=5?" ("+(d>0?"+":"−")+(Math.round(Math.abs(P-clim.P0[ci])/10)*10).toLocaleString()+" painted)":"")]);
+    if(land){ var rv=0; if(rivData) rv=Math.max(rivData[i],rivData[y*TW+(x+2)%TW],rivData[y*TW+(x+TW-2)%TW],rivData[Math.max(0,y-2)*TW+x],rivData[Math.min(TH-1,y+2)*TW+x])/255;
+      var sc=waste?0:habScore(T,amp,P,e,sl,rv,1-clim.cont[ci]); rows.push(["Settlement",HAB[sc>=0.75?4:sc>=0.55?3:sc>=0.35?2:sc>=0.15?1:0][0]+(waste?" (wasteland)":"")]);
+      if(rivData) rows.push(["Rivers",rv>0.55?"On a major river":rv>0.25?"On a river":rv>0.08?"Streams nearby":"None nearby"]);
+      rows.push(["Sea influence",clim.cont[ci]<0.25?"Coastal":clim.cont[ci]<0.6?"Some way inland":"Deep inland"]); }
+    ["jan","jul"].forEach(function(k){ var u=clim[k].u[ci], w=clim[k].v[ci], sp=Math.hypot(u,w); rows.push([k==="jan"?"Wind, January":"Wind, July",sp<0.08?"Calm":(sp<0.3?"Light":sp<0.7?"Moderate":sp<1.1?"Strong":"Gale-force")+", from the "+compass(-u,-w)]); });
+    if(!land){ var cu=clim.cur.u[ci], cv=clim.cur.v[ci], a=clim.cur.a[ci]; rows.push(["Current",Math.hypot(cu,cv)<0.08?"Still water":(a>0.12?"Warm":a<-0.12?"Cold":"Neutral")+", flowing "+compass(cu,cv)]); }
+  } else {
+    var gc=guessClimate(ll.lat,e); rows.push(["Biome",land?BIO[bioAt(i,gc[0],gc[1],gc[2])][0]+(bioOv[i]?" (painted)":" (a guess)"):seaName(gc[0])]);
+    rows.push(["Climate","Not simulated yet. Simulate the climate for temperature, rainfall, winds and settlement."]);
+  }
+  return rows;
+}
+function showInfo(ll){
+  infoLL=ll; var el=$("info"), dl=$("infoRows"); dl.innerHTML="";
+  infoRows(ll).forEach(function(r){ var dt=document.createElement("dt"), dd=document.createElement("dd"); dt.textContent=r[0]; dd.textContent=r[1]; dl.appendChild(dt); dl.appendChild(dd); });
+  el.hidden=false; $("infoDot").hidden=false; placeInfo();
+}
+function hideInfo(){ infoLL=null; $("info").hidden=true; $("infoDot").hidden=true; }
+function placeInfo(){
+  if(!infoLL) return; var q=proj(infoLL.lat,infoLL.lon,geom()), el=$("info"), dot=$("infoDot"), W=gWrap.clientWidth, H=gWrap.clientHeight;
+  dot.style.display=q.vis?"":"none"; dot.style.transform="translate("+q.x.toFixed(1)+"px,"+q.y.toFixed(1)+"px)";
+  var w=el.offsetWidth, hh=el.offsetHeight, px=q.vis?q.x+16:W-w-14, py=q.vis?q.y-hh/2:70; if(px+w>W-10) px=q.x-w-16; if(px<10) px=10; py=Math.max(10,Math.min(H-hh-10,py));
+  el.style.transform="translate("+px.toFixed(0)+"px,"+py.toFixed(0)+"px)";
+}
+$("infoClose").addEventListener("click",hideInfo);
+$("infoPin").addEventListener("click",function(){ if(!infoLL) return; var ll=infoLL; hideInfo(); pinMode="add"; pinAt(ll); });
+window.addEventListener("keydown",function(ev){ if(ev.key==="Escape"){ if(pinMode) setPinMode(""); else if(infoLL){ hideInfo(); } } });
+
+/* ---------- Satellite colours: a stylised and a realistic palette, both open to re-colouring ---------- */
+var REAL=[[.93,.95,.97],[.52,.50,.42],[.14,.24,.17],[.20,.33,.16],[.11,.27,.15],[.50,.52,.30],[.62,.56,.46],[.80,.67,.46],[.52,.48,.26],[.24,.37,.15],[.08,.24,.10],[.36,.34,.36]];
+var GROUPS=[["forest","Forests",[2,3,4,9,10]],["grass","Grass and savanna",[5,8]],["desert","Deserts",[6,7]],["cold","Ice and tundra",[0,1]],["waste","Wasteland",[11]]];
+var satCache=null;
+function hex2rgb(s){ return [parseInt(s.slice(1,3),16)/255,parseInt(s.slice(3,5),16)/255,parseInt(s.slice(5,7),16)/255]; }
+function rgb2hex(c){ return "#"+c.map(function(v){ return ("0"+Math.round(Math.max(0,Math.min(1,v))*255).toString(16)).slice(-2); }).join(""); }
+function hueTurn(c,deg){   // turn a colour round the colour wheel, keeping how light and how strong it is
+  if(!deg) return c; var r=c[0],g=c[1],b=c[2], mx=Math.max(r,g,b), mn=Math.min(r,g,b), l=(mx+mn)/2, d=mx-mn; if(d<1e-4) return c;
+  var s=d/(1-Math.abs(2*l-1)), hh=mx===r?((g-b)/d)%6:mx===g?(b-r)/d+2:(r-g)/d+4; hh=((hh*60+deg)%360+360)%360;
+  var ch=(1-Math.abs(2*l-1))*s, x=ch*(1-Math.abs((hh/60)%2-1)), m0=l-ch/2, o=hh<60?[ch,x,0]:hh<120?[x,ch,0]:hh<180?[0,ch,x]:hh<240?[0,x,ch]:hh<300?[x,0,ch]:[ch,0,x];
+  return [o[0]+m0,o[1]+m0,o[2]+m0];
+}
+function satColour(k,band){ var c=S.pal.custom[k]?hex2rgb(S.pal.custom[k]):(band?BIO[k][1]:REAL[k]), deg=0; GROUPS.forEach(function(g){ if(g[2].indexOf(k)>=0) deg=S.pal.hue[g[0]]||0; }); return hueTurn(c,deg); }
+function satPalette(){ if(!satCache||satCache.band!==S.band){ var a=new Float32Array(BIO.length*3); for(var k=0;k<BIO.length;k++){ var c=satColour(k,S.band); a[k*3]=c[0]; a[k*3+1]=c[1]; a[k*3+2]=c[2]; } satCache={band:S.band,a:a}; } return satCache.a; }
+function palChanged(){ satCache=null; saveSettings(); syncPal(); render(true); }
+function syncPal(){
+  GROUPS.forEach(function(g){ $("hue_"+g[0]).value=S.pal.hue[g[0]]||0; $("hueV_"+g[0]).textContent=(S.pal.hue[g[0]]||0)+"°"; });
+  for(var k=0;k<BIO.length;k++){ $("pc_"+k).value=rgb2hex(S.pal.custom[k]?hex2rgb(S.pal.custom[k]):(S.band?BIO[k][1]:REAL[k])); $("pcr_"+k).hidden=!S.pal.custom[k]; $("pcs_"+k).style.background=rgb2hex(satColour(k,S.band)); }
+}
+(function(){
+  var hb=$("hueBox"), pb=$("palBox");
+  GROUPS.forEach(function(g){ var row=document.createElement("div"); row.className="row";
+    row.innerHTML='<label for="hue_'+g[0]+'">'+g[1]+'</label><input id="hue_'+g[0]+'" type="range" min="-180" max="180" step="5"><span class="val" id="hueV_'+g[0]+'"></span>'; hb.appendChild(row);
+    $("hue_"+g[0]).addEventListener("input",function(){ S.pal.hue[g[0]]=+this.value; palChanged(); }); });
+  BIO.forEach(function(b,k){ var row=document.createElement("div"); row.className="prow";
+    row.innerHTML='<i class="sw" id="pcs_'+k+'"></i><label for="pc_'+k+'"></label><input id="pc_'+k+'" type="color"><button id="pcr_'+k+'" type="button" hidden>Reset</button>'; row.querySelector("label").textContent=b[0]; pb.appendChild(row);
+    $("pc_"+k).addEventListener("input",function(){ S.pal.custom[k]=this.value; palChanged(); });
+    $("pcr_"+k).addEventListener("click",function(){ delete S.pal.custom[k]; palChanged(); }); });
+  $("palReset").addEventListener("click",function(){ S.pal={custom:{},hue:{}}; palChanged(); });
+  syncPal();
+})();
+
+/* ---------- Find the lowest and highest value of the current view ---------- */
+var FINDL={elev:["Deepest","Highest"],temp:["Coldest","Hottest"],rain:["Driest","Wettest"],hab:["Worst","Best"],jan:["Calmest","Windiest"],jul:["Calmest","Windiest"],cur:["Stillest","Fastest"]};
+function syncFind(){ var L=FINDL[S.view], ok=!!L&&(S.view==="elev"||!!clim); $("findRow").hidden=!ok; if(ok){ $("findMin").textContent=L[0]; $("findMax").textContent=L[1]; } }
+function findExtreme(mx){
+  var v=S.view, best=mx?-1e30:1e30, bx=-1, by=-1, x,y,i, val, anyLand=false, txt="";
+  if(v!=="elev"&&!clim) return;
+  if(v==="jan"||v==="jul"||v==="cur"){
+    for(y=2;y<CH-2;y++) for(x=0;x<CW;x++){ i=y*CW+x; if(v==="cur"){ if(clim.land[i]>=0.5) continue; val=Math.hypot(clim.cur.u[i],clim.cur.v[i]); } else val=Math.hypot(clim[v].u[i],clim[v].v[i]);
+      if(mx?val>best:val<best){ best=val; bx=x*4+2; by=y*4+2; } }
+    txt=v==="cur"?(best<0.08?"still water":"strength "+best.toFixed(2)):(best<0.08?"calm":best<0.3?"light wind":best<0.7?"moderate wind":best<1.1?"strong wind":"gale-force wind");
+  } else {
+    if(v!=="elev") for(i=0;i<N;i+=97) if(h[i]>=S.sea){ anyLand=true; break; }
+    for(y=2;y<TH-2;y+=2){ var row=y*TW, crow=(y>>2)*CW; for(x=0;x<TW;x+=2){ i=row+x; var e=h[i]-S.sea;
+      if(v==="elev") val=e; else { if(anyLand&&e<0) continue; var ci=crow+(x>>2), T=clim.T[ci]-65*Math.max(e,0);
+        if(v==="temp") val=T; else if(v==="rain") val=clim.P[ci]; else { if(e<0) continue; var sl=Math.hypot(h[row+(x+1)%TW]-h[row+(x+TW-1)%TW],h[i-TW]-h[i+TW])/2; val=bioOv[i]-1>=NATURAL?0:habScore(T,clim.amp[ci],clim.P[ci],e,sl,rivData?rivData[i]/255:0,1-clim.cont[ci]); } }
+      if(mx?val>best:val<best){ best=val; bx=x; by=y; } } }
+    txt=v==="elev"?Math.round(Math.abs(best)*METRES).toLocaleString()+" m"+(best<0?" deep":""):v==="temp"?Math.round(best)+" °C average":v==="rain"?(Math.round(best/10)*10).toLocaleString()+" mm a year":HAB[best>=0.75?4:best>=0.55?3:best>=0.35?2:best>=0.15?1:0][0].toLowerCase();
+  }
+  if(bx<0) return;
+  var ll={lon:((bx+0.5)/TW-0.5)*360, lat:(0.5-(by+0.5)/TH)*180};
+  view.lon=ll.lon; view.lat=Math.max(-89,Math.min(89,ll.lat)); render(); showInfo(ll); say(FINDL[v][mx?1:0]+": "+txt);
+}
+$("findMin").addEventListener("click",function(){ findExtreme(false); });
+$("findMax").addEventListener("click",function(){ findExtreme(true); });
+syncFind();
+
+/* ---------- Viewer build: the same globe, read-only ---------- */
+if(VIEWER){ (function(){
+  document.title="Worldsphere Viewer"; var h1=document.querySelector("h1"); if(h1) h1.textContent="Worldsphere Viewer"; var tg=document.querySelector(".tag"); if(tg) tg.textContent="";
+  var hide={"Generate a world":1,"Sea level":1,"Erode":1,"Climate":1,"Edit by hand":1,"Satellite colours":1}, off=false, side=$("saveH").closest("aside");
+  Array.prototype.forEach.call(side.children,function(el){ if(el.tagName==="H2") off=!!hide[el.textContent.trim()]; if(off) el.hidden=true; if(off) el.style.display="none"; });
+  ["saveH","expH","blank","infoPin","pnMove","pnDel","pinAdd"].forEach(function(id){ var el=$(id); if(el) el.style.display="none"; });
+  var dsw=document.querySelector(".dragsw"); dsw.querySelector("span").style.display="none"; dsw.querySelector(".segc").style.display="none";
+  $("vault").closest(".row").style.display="none"; $("pnFile").closest(".f").style.display="none"; $("pnName").readOnly=true; $("pnNote").readOnly=true;
+  var lb=$("loadH").parentNode; lb.firstChild.textContent="Open world file";
+  var h2s=side.querySelectorAll("h2"); Array.prototype.forEach.call(h2s,function(el){ if(el.textContent.trim()==="Pins") el.textContent="Locations"; });
+})(); }
+
+/* ---------- Desktop app: files opened from Windows, links handed to the system ---------- */
+if(desk){ (function(){
+  function openWhenFree(d){ if(generating){ setTimeout(function(){ openWhenFree(d); },300); return; } openWorldBlob(new Blob([d.bytes])); }
+  desk.onOpenFile(openWhenFree);
+  $("pnLink").addEventListener("click",function(ev){ ev.preventDefault(); desk.openExternal(this.href); });
+  $("loadH").setAttribute("accept",".worldsphere,.zip,.png,.jpg,.jpeg");
+  desk.ready();
+})(); }

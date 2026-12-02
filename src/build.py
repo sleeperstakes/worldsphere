@@ -1,0 +1,8 @@
+p=open('page.html').read()
+g=open('gen.js').read().replace('if(typeof module!=="undefined") module.exports=makeWorld;\n','')
+s=p.replace('/*GEN*/',g).replace('/*SIM*/',open('sim.js').read()).replace('/*EXTRA*/',open('extra.js').read())
+open('index.html','w').write(s)
+i=s.rindex('})();\n</script>'); open('test.html','w').write(s[:i]+'window.__e=function(c){ return eval(c); };\n'+s[i:])
+v=s.replace('/*VIEWER*/false','/*VIEWER*/true').replace('<title>Worldsphere Maker</title>','<title>Worldsphere Viewer</title>')
+open('viewer.html','w').write(v)
+i=v.rindex('})();\n</script>'); open('viewer.test.html','w').write(v[:i]+'window.__e=function(c){ return eval(c); };\n'+v[i:])
