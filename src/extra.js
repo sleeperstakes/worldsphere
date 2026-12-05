@@ -3,7 +3,8 @@ var bioOv=new Uint8Array(N), dP=new Float32Array(CN), bioDirty=false, rainDirty=
 function fixBio(){ for(var i=0;i<N;i++) if(bioOv[i]>BIO.length) bioOv[i]=BIO.length; }   // worlds saved when there were three wastelands
 var MW=1024, MH=512, mistP=new Uint8Array(MW*MH).fill(128), mistDirty=false, mSin=new Float32Array(MW), mCos=new Float32Array(MW);
 (function(){ for(var i=0;i<MW;i++){ var a=((i+0.5)/MW-0.5)*2*Math.PI; mSin[i]=Math.sin(a); mCos[i]=Math.cos(a); } })();
-function mistPainted(){ for(var i=0;i<mistP.length;i++) if(mistP[i]!==128) return true; return false; }
+var mistAny=false;
+function mistPainted(){ for(var i=0;i<mistP.length;i++) if(mistP[i]!==128){ mistAny=true; return true; } mistAny=false; return false; }
 var cSin=new Float32Array(CW), cCos=new Float32Array(CW);
 (function(){ for(var i=0;i<CW;i++){ var a=((i+0.5)/CW-0.5)*2*Math.PI; cSin[i]=Math.sin(a); cCos[i]=Math.cos(a); } })();
 function forBrush(c,GW,GH,sinT,cosT,cb){   // calls cb for every cell under the brush on a grid of any size; cb(-1,..,y) marks the start of a row
@@ -19,7 +20,7 @@ function stampLayer(c,pressure){
     forBrush(c,TW,TH,sinLon,cosLon,function(i,f,x,y){ if(i<0){ if(stroke&&!stroke.rows.has(y)) stroke.rows.set(y,bioOv.slice(y*TW,y*TW+TW)); return; } bioOv[i]=val; }); bioDirty=true; }
   else if(S.pmode==="mist"){ var ma=S.brush.str/100*36*pressure, mw=Math.min(1,S.brush.str/100*1.5), mt=S.pmist;
     forBrush(c,MW,MH,mSin,mCos,function(i,f,x,y){ if(i<0){ if(stroke&&!stroke.rows.has(y)) stroke.rows.set(y,mistP.slice(y*MW,y*MW+MW)); return; }
-      var v=mistP[i]; if(mt==="add") v+=ma*f; else if(mt==="remove") v-=ma*f; else v+=(128-v)*mw*f; mistP[i]=v>255?255:v<0?0:Math.round(v); }); mistDirty=true; }
+      var v=mistP[i]; if(mt==="add") v+=ma*f; else if(mt==="remove") v-=ma*f; else v+=(128-v)*mw*f; mistP[i]=v>255?255:v<0?0:Math.round(v); }); mistDirty=true; mistAny=true; }
   else { var amt=S.brush.str/100*350*pressure, wipe=Math.min(1,S.brush.str/100*1.5), tool=S.prain;
     forBrush(c,CW,CH,cSin,cCos,function(i,f,x,y){ if(i<0){ if(stroke&&!stroke.rows.has(y)) stroke.rows.set(y,dP.slice(y*CW,y*CW+CW)); return; }
       var v=dP[i]; if(tool==="wet") v+=amt*f; else if(tool==="dry") v-=amt*f; else v*=(1-wipe*f); dP[i]=v>8000?8000:v<-8000?-8000:v; }); rainDirty=true; }
@@ -41,7 +42,7 @@ function calcShares(){   // shares of land, measured on the same pixels and with
 }
 var layerSave=0;
 function saveLayersSoon(){ clearTimeout(layerSave); layerSave=setTimeout(function(){ idbPut("bio",bioOv.buffer.slice(0)); idbPut("dp",dP.buffer.slice(0)); idbPut("mistp",mistP.buffer.slice(0)); },5000); }
-function clearLayers(){ bioOv.fill(0); dP.fill(0); mistP.fill(128); if(gView) gView.setMist(mistP); if(gView) gView.setBio(bioOv); applyRain(); calcShares(); saveLayersSoon(); }
+function clearLayers(){ mistAny=false; bioOv.fill(0); dP.fill(0); mistP.fill(128); if(gView) gView.setMist(mistP); if(gView) gView.setBio(bioOv); applyRain(); calcShares(); saveLayersSoon(); }
 function undoLayer(u){
   if(u.kind==="mist"){ u.rows.forEach(function(r,y){ mistP.set(r,y*MW); }); if(gView) gView.setMist(mistP); saveLayersSoon(); render(true); return; }
   if(u.kind==="biome"){ u.rows.forEach(function(r,y){ bioOv.set(r,y*TW); }); if(gView) gView.setBio(bioOv); }
