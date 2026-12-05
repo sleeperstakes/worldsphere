@@ -60,7 +60,9 @@ button.danger:hover{border-color:#e07a6a;color:#f0a79b}
 .probe b{font-weight:600;color:var(--sol)}
 .toolbar[data-mode="terrain"] .m-biome,.toolbar[data-mode="terrain"] .m-rain,.toolbar[data-mode="terrain"] .m-layer,
 .toolbar[data-mode="biome"] .m-terrain,.toolbar[data-mode="biome"] .m-rain,.toolbar[data-mode="biome"] .m-str,
-.toolbar[data-mode="rain"] .m-terrain,.toolbar[data-mode="rain"] .m-biome{display:none}
+.toolbar[data-mode="rain"] .m-terrain,.toolbar[data-mode="rain"] .m-biome,
+.toolbar[data-mode="mist"] .m-terrain,.toolbar[data-mode="mist"] .m-biome,.toolbar[data-mode="mist"] .m-rain,
+.toolbar:not([data-mode="mist"]) .m-mist{display:none}
 .toolbar select{width:100%;padding:5px 6px}
 .pins{position:absolute;inset:0;pointer-events:none;overflow:hidden}
 .pin{position:absolute;left:0;top:0;pointer-events:auto;background:none;border:0;padding:0;display:flex;align-items:center;gap:5px;white-space:nowrap;cursor:pointer}
@@ -160,7 +162,7 @@ select{background:var(--raised);border:1px solid var(--line);border-radius:6px;p
     </div>
     <div class="toolbar" id="toolbar" role="group" aria-label="Brush" data-mode="terrain" hidden>
       <label for="pMode">Paint</label>
-      <select id="pMode"><option value="terrain">Terrain</option><option value="biome">Biomes</option><option value="rain">Rainfall</option></select>
+      <select id="pMode"><option value="terrain">Terrain</option><option value="biome">Biomes</option><option value="rain">Rainfall</option><option value="mist">Mist</option></select>
       <button class="m-terrain" id="tRaise" data-tool="raise" aria-pressed="false">Raise</button>
       <button class="m-terrain" id="tLower" data-tool="lower" aria-pressed="false">Lower</button>
       <button class="m-terrain" id="tSmooth" data-tool="smooth" aria-pressed="false">Smooth</button>
@@ -171,6 +173,9 @@ select{background:var(--raised);border:1px solid var(--line);border-radius:6px;p
       <button class="m-rain" id="rWet" data-rtool="wet" aria-pressed="true">Wetter</button>
       <button class="m-rain" id="rDry" data-rtool="dry" aria-pressed="false">Drier</button>
       <button class="m-rain" id="rReset" data-rtool="reset" aria-pressed="false">Rub out</button>
+      <button class="m-mist" id="mAdd" data-mtool="add" aria-pressed="true">Add mist</button>
+      <button class="m-mist" id="mRemove" data-mtool="remove" aria-pressed="false">Remove</button>
+      <button class="m-mist" id="mReset" data-mtool="reset" aria-pressed="false">Rub out</button>
       <p class="small m-layer" id="layerNote"></p>
       <label for="bSize">Size <span id="bSizeV"></span></label><input id="bSize" type="range" min="0.5" max="40" step="0.5">
       <label class="m-str" for="bStr">Strength <span id="bStrV"></span></label><input class="m-str" id="bStr" type="range" min="1" max="100" step="1">
@@ -255,7 +260,7 @@ select{background:var(--raised);border:1px solid var(--line);border-radius:6px;p
     <h2>Edit by hand</h2>
     <div class="btns"><button id="startPaint">Show brushes</button><button class="undoBtn" disabled>Undo</button></div>
 
-    <div class="btns"><button id="clearPaint" class="danger">Remove painted biomes and rainfall</button></div>
+    <div class="btns"><button id="clearPaint" class="danger">Remove painted biomes, rainfall and mist</button></div>
 
     <h2>Satellite colours</h2>
     <div class="box" id="hueBox"></div>
@@ -304,7 +309,7 @@ var RAD = Math.PI/180, KEY = "worldsphere-maker-v6"+(VIEWER?"-viewer":""), TW = 
 /*GEN*/
 
 /* ---------- State ---------- */
-var S = { view:"elev", pmode:"terrain", pbio:8, prain:"wet", pins:[], vault:"Erda", pal:{custom:{},hue:{}}, dry:false, mistAt:null, simd:false, hi:-1, riv:false, ero:{it:8}, clim:{tilt:23.5, warm:0}, sea:0, band:true, gen:{seed:7, plates:14, land:30, cluster:50, mount:50, rough:60}, brush:{tool:"raise", size:5, str:40} };
+var S = { view:"elev", pmode:"terrain", pbio:8, prain:"wet", pmist:"add", pins:[], vault:"Erda", pal:{custom:{},hue:{}}, dry:false, mistAt:null, simd:false, hi:-1, riv:false, ero:{it:8}, clim:{tilt:23.5, warm:0}, sea:0, band:true, gen:{seed:7, plates:14, land:30, cluster:50, mount:50, rough:60}, brush:{tool:"raise", size:5, str:40} };
 var h = new Float32Array(N).fill(-0.3);
 var view = { lon:0, lat:15, zoom:1 }, dragPaint = false, hover = null, generating = false;
 var toastT=0;
@@ -345,15 +350,21 @@ var FRAG = [
 "#version 300 es",
 "precision highp float;",
 "uniform vec4 uSel;uniform vec2 uRes;uniform float uSelOn,uProj,uLon0,uMistOn,uDry,uMist,uRed,uMode,uLon,uLat,uRad,uSea,uBand,uBrushR,uBrushOn,uView,uRiv,uHi,uClim;uniform vec3 uBrush;",
-"uniform sampler2D uH;uniform sampler2D uC;uniform sampler2D uOv;uniform sampler2D uR;uniform sampler2D uB;uniform sampler2D uW;uniform vec3 uSC["+BIO.length+"];out vec4 o;",
+"uniform sampler2D uH;uniform sampler2D uC;uniform sampler2D uOv;uniform sampler2D uR;uniform sampler2D uB;uniform sampler2D uW;uniform sampler2D uM;uniform vec3 uSC["+BIO.length+"];out vec4 o;",
 "float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}",
 "float h3(vec3 p){return fract(sin(dot(p,vec3(127.1,311.7,74.7)))*43758.5453);}",
 "float n3(vec3 p){vec3 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);",
 " return mix(mix(mix(h3(i),h3(i+vec3(1,0,0)),f.x),mix(h3(i+vec3(0,1,0)),h3(i+vec3(1,1,0)),f.x),f.y),mix(mix(h3(i+vec3(0,0,1)),h3(i+vec3(1,0,1)),f.x),mix(h3(i+vec3(0,1,1)),h3(i+vec3(1,1,1)),f.x),f.y),f.z);}",
 "float fbm(vec3 p){float a=.5,s=0.;for(int i=0;i<4;i++){s+=a*n3(p);p=mat3(0.,1.6,1.2,-1.6,.72,-.96,-1.2,-.96,1.28)*p+vec3(11.3,7.1,3.7);a*=.5;}return s;}",   /* each layer is turned as well as shrunk, so the layers' grids never line up */
 "uint pcg(uint v){v=v*747796405u+2891336453u;uint w=((v>>((v>>28u)+4u))^v)*277803737u;return (w>>22u)^w;}",
+"vec3 hv(vec3 p){ivec3 i=ivec3(p);uint n=pcg(uint(i.x)+pcg(uint(i.y)+pcg(uint(i.z))));return vec3(float(n&1023u),float((n>>10u)&1023u),float((n>>20u)&1023u))/1023.;}",
+"float wor(vec3 p){vec3 i=floor(p),f=fract(p);float m=1.;for(int z=-1;z<=1;z++)for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){vec3 g=vec3(float(x),float(y),float(z));vec3 r=g+hv(i+g+64.)-f;m=min(m,dot(r,r));}return sqrt(m);}",   /* distance to the nearest scattered point: gives the puffy, cellular look of cloud tops */
+"float cloudH(vec3 d,vec3 w3){vec3 p=d*3.2;",   /* cloud-top height: large systems bent into swirls twice over and sheared by the wind, with billowing cells on top */
+" vec3 q=vec3(fbm(p+vec3(1.7,9.2,3.1)),fbm(p+vec3(8.3,2.8,5.5)),fbm(p+vec3(4.1,6.6,.9)))-.47;vec3 p2=d*5.+q*2.6+w3;",
+" float r=fbm(p2*1.3+vec3(2.2));float base=fbm(p2+vec3(r*1.7));",
+" return base*1.2+(1.-wor(d*46.+q*9.+w3*4.))*.26+(1.-wor(d*118.+q*22.))*.06-.25;}",
 "float hs(vec2 p,uint s){ivec2 i=ivec2(p);return float(pcg(uint(i.x)+pcg(uint(i.y)+pcg(s))))*(1./4294967296.);}",   /* whole-number scrambler for the stars: the sine-based one leaves rows and grids on some graphics cards */
-"float iceAmt(vec3 d,float T){float ic=smoothstep(-1.5,-14.,T);if(ic<=0.)return 0.;float n=n3(d*38.)*.5+n3(d*95.)*.3+n3(d*230.)*.2;return smoothstep(.98-ic*1.05,1.12-ic*1.05,n);}",   /* sea ice: loose floes at the warm edge, closing up into solid pack towards the cold */
+"float iceAmt(vec3 d,float T,float cont,float dep){float Te=T-6.*cont+2.5*smoothstep(.02,.3,dep)+3.*(n3(d*3.)-.5);float ic=smoothstep(-1.5,-14.,Te);if(ic<=0.)return 0.;float n=n3(d*38.)*.5+n3(d*95.)*.3+n3(d*230.)*.2;return smoothstep(.98-ic*1.05,1.12-ic*1.05,n);}",   /* sea ice: loose floes at the warm edge, closing up into solid pack towards the cold; it reaches further along cold coasts and over shallow water, and holds back over deep open sea */
 bandFn("landC",LT,LC), bandFn("seaC",ST,SC), rampFn("tempC",TEMP), rampFn("rainC",RAIN),
 "const vec3 BC["+BIO.length+"]=vec3["+BIO.length+"]("+BIO.map(function(b){ return v3(b[1]); }).join(",")+");",
 "int biomeId(float T,float amp,float P){float Tw=T+amp,Tc=T-amp;",
@@ -380,18 +391,18 @@ bandFn("landC",LT,LC), bandFn("seaC",ST,SC), rampFn("tempC",TEMP), rampFn("rainC
 "  vec4 k=uClim>.5?texture(uC,uv):vec4(28.-48.*pow(ay,2.2),.8+min(1.,asin(ay)/1.134)*15.,950.-650.*exp(-g0*g0),.5);",
 "  float Ts=k.r-65.*max(e,0.);int sid=biomeId(Ts,k.g,k.b);float so=texture(uB,uv).r*255.;if(so>.5)sid=int(so+.5)-1;",
 "  if(uBand>.5){if(isLand){float lv=landLv(e,fw);c=uSC[sid]*(.86+.055*lv);c=mix(c,landC(e,fw),smoothstep(2.6,5.5,lv)*.8)*mix(1.,lit,.3);}",
-"   else c=mix(seaC(-e,fw),uSC[0],step(.5,iceAmt(d,k.r)));}",
+"   else c=mix(seaC(-e,fw),uSC[0],step(.5,iceAmt(d,k.r,k.a,-e)));}",
 "  else if(isLand){float wd=sid==7?2.:0.;c=uSC[sid]*2.;",   /* realistic: neighbouring biomes melt into each other, deserts vary from sand to red rock, bare rock and snow on high ground */
 "   if(so<.5){int j;j=biomeId(Ts+1.5,k.g,k.b*1.15);c+=uSC[j];wd+=j==7?1.:0.;j=biomeId(Ts-1.5,k.g,k.b*.87);c+=uSC[j];wd+=j==7?1.:0.;j=biomeId(Ts+1.5,k.g,k.b*.87);c+=uSC[j];wd+=j==7?1.:0.;j=biomeId(Ts-1.5,k.g,k.b*1.15);c+=uSC[j];wd+=j==7?1.:0.;c/=6.;wd/=6.;}else{c*=.5;wd*=.5;}",
 "   float nz=n3(d*7.)*.6+n3(d*19.)*.4,ng=n3(d*90.);",
 "   c=mix(c,c*vec3(1.,.72,.55)+vec3(.02,0.,0.),uRed*wd*smoothstep(.45,.75,nz));c*=.93+.14*ng;",
 "   if(so<.5){c=mix(c,vec3(.44,.40,.36),smoothstep(.2,.42,e)*.65);c=mix(c,uSC[0],1.-smoothstep(-2.,5.,Ts+k.g));}",
 "   c*=mix(1.,lit,.9);}",
-"  else{float dp=-e;c=mix(vec3(.025,.07,.2),vec3(.05,.17,.36),exp(-dp*9.));c=mix(c,vec3(.1,.36,.47),exp(-dp*140.)*.75);float ia=iceAmt(d,k.r);if(ia>0.){vec3 ic=uSC[0]*mix(vec3(.80,.88,.95),vec3(1.),n3(d*60.)*.6+n3(d*170.)*.4);ic=mix(ic,c,.38*smoothstep(.014,0.,abs(n3(d*46.)-.5))*smoothstep(.014,.05,abs(n3(d*46.+9.)-.5)+.02)*smoothstep(.2,.9,ia));c=mix(c,ic,ia*.96);}}}",
+"  else{float dp=-e;c=mix(vec3(.025,.07,.2),vec3(.05,.17,.36),exp(-dp*9.));c=mix(c,vec3(.1,.36,.47),exp(-dp*140.)*.75);float ia=iceAmt(d,k.r,k.a,-e);if(ia>0.){vec3 ic=uSC[0]*mix(vec3(.87,.92,.97),vec3(1.),fbm(d*12.));c=mix(c,ic,ia*.96);}}}",
 " else if(uView<.5){c=isLand?landC(e,fw):seaC(-e,fw);if(uBand<.5)c*=isLand?lit:mix(1.,lit,.35);}",
 " else{vec4 k=texture(uC,uv);float T=k.r-65.*max(e,0.);",
 "  if(uView<1.5){if(isLand){int id=biomeId(T,k.g,k.b);float bo=texture(uB,uv).r*255.;if(bo>.5)id=int(bo+.5)-1;c=BC[id]*mix(1.,lit,.55);if(uHi>-.5&&abs(float(id)-uHi)>.5)c=mix(vec3(dot(c,vec3(.333))),vec3(.15,.16,.21),.72);}",
-"   else{c=mix(seaC(-e,fw),vec3(.9,.94,.97),step(.5,iceAmt(d,k.r)));if(uHi>-.5)c=mix(c,vec3(.12,.15,.22),.6);}}",
+"   else{c=mix(seaC(-e,fw),vec3(.9,.94,.97),step(.5,iceAmt(d,k.r,k.a,-e)));if(uHi>-.5)c=mix(c,vec3(.12,.15,.22),.6);}}",
 "  else if(uView<2.5){c=tempC(T);if(!isLand)c=mix(c,vec3(.45,.55,.72),.12);}",
 "  else if(uView<3.5){c=rainC(k.b);if(!isLand)c=mix(c,vec3(.4,.5,.68),.6);}",
 "  else if(uView<4.5){if(isLand){vec2 o2=vec2(2./(2048.*cl),2./1024.);",
@@ -407,13 +418,14 @@ bandFn("landC",LT,LC), bandFn("seaC",ST,SC), rampFn("tempC",TEMP), rampFn("rainC
 "  else if(uView<.5)c=vec3(.52,.49,.46)*dk*mix(1.,lit,.85);",
 "  else if(uView<1.5){c=BC[11]*dk*mix(1.,lit,.55);if(uHi>-.5&&abs(11.-uHi)>.5)c=mix(vec3(dot(c,vec3(.333))),vec3(.15,.16,.21),.72);}",
 "  else if(uView>3.5&&uView<4.5)c="+v3(HAB[0][1])+";}",
-" if(uMistOn>.5&&(uView<1.5||(uView>5.5&&uView<6.5))){float sH=(isLand||uDry>.5)?e:0.;float dm=uMist-sH;if(dm>-.006){",   /* mist: a cloud deck filling everything below its level, streaked along the prevailing wind and thicker where the climate is wetter */
-"  vec3 ea=normalize(cross(vec3(0.,1.,0.),d)+vec3(1e-5,0.,0.)),no=cross(d,ea);vec2 wv=uClim>.5?texture(uW,uv).rg:vec2(0.);vec3 w3=(ea*wv.x+no*wv.y)*.75;vec3 wp=d*8.+.7*vec3(n3(d*3.5),n3(d*3.5+7.),n3(d*3.5+13.));",
-"  float cn=0.;for(int i=0;i<6;i++)cn+=fbm(wp+w3*(float(i)-2.5)+vec3(3.1));cn/=6.;",
-"  float fine=.5*(fbm(d*26.+w3*1.5)+fbm(d*26.-w3*1.5+w3*.01));float cov=uClim>.5?.42+.4*smoothstep(150.,2200.,texture(uC,uv).b):.6;",
-"  float dn=smoothstep(.60-cov*.5,.92-cov*.5,cn*.85+fine*.25);float mk=smoothstep(0.,.012,dm+(fine-.45)*.012);",
-"  float sh=fbm(wp+no*.05+vec3(3.1))-fbm(wp+vec3(3.1));vec3 cc=mix(vec3(.50,.55,.67),vec3(.97,.98,1.),dn)*(1.-clamp(sh*1.6,-.08,.16));",
-"  c=mix(c,cc,mk*mix(.8,1.,dn));}}",
+" if(uView<1.5||(uView>5.5&&uView<6.5)){float sH=(isLand||uDry>.5)?e:0.,dm=uMist-sH,pm=(texture(uM,uv).r-.502)*2.2;",   /* mist: cloud filling everything below its level, plus or minus whatever has been painted */
+"  if((uMistOn>.5&&dm>-.008?1.:0.)+pm>.002){",
+"   vec3 ea=normalize(cross(vec3(0.,1.,0.),d)+vec3(1e-5,0.,0.)),no=cross(d,ea);vec2 wv=uClim>.5?texture(uW,uv).rg:vec2(0.);vec3 w3=(ea*wv.x+no*wv.y)*2.4;",
+"   float H=cloudH(d,w3),H2=cloudH(normalize(d+(no*.7-ea*.7)*.004),w3);",
+"   float lvl=uMistOn>.5?smoothstep(0.,.012,dm+(H-.4)*.014):0.;float mk=clamp(lvl+pm,0.,1.);",
+"   float wet=uClim>.5?smoothstep(150.,2200.,texture(uC,uv).b):.5;float cover=smoothstep(.3-.2*wet,.56-.2*wet,H);",
+"   vec3 cc=mix(vec3(.40,.47,.62),vec3(1.),smoothstep(.12,.8,H))*clamp(1.+(H-H2)*4.5,.7,1.18);",
+"   c=mix(c,min(cc,vec3(1.)),mk*mix(.38,1.,cover));}}",
 " float mn=min(min(hE,hW),min(hN,hS))-uSea,mx=max(max(hE,hW),max(hN,hS))-uSea;",
 " if(mn<0.&&mx>=0.)c=mix(c,vec3(.08,.13,.25),.8);",
 " if(uBrushOn>.5){float ang=acos(clamp(dot(d,uBrush),-1.,1.));float k2=1.-smoothstep(ringW*.5,ringW*1.5,abs(ang-uBrushR));",
@@ -464,7 +476,7 @@ function makeView(canvas){
   var buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER,buf);
   gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,1,1]),gl.STATIC_DRAW);
   var loc = gl.getAttribLocation(pr,"a"); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc,2,gl.FLOAT,false,0,0);
-  var U = {}; ["uRes","uMode","uLon","uLat","uRad","uSea","uBand","uH","uC","uOv","uR","uView","uRiv","uHi","uClim","uB","uSC","uRed","uDry","uMist","uMistOn","uW","uProj","uLon0","uSel","uSelOn","uBrush","uBrushR","uBrushOn"].forEach(function(n){ U[n]=gl.getUniformLocation(pr,n); });
+  var U = {}; ["uRes","uMode","uLon","uLat","uRad","uSea","uBand","uH","uC","uOv","uR","uView","uRiv","uHi","uClim","uB","uSC","uRed","uDry","uMist","uMistOn","uW","uM","uProj","uLon0","uSel","uSelOn","uBrush","uBrushR","uBrushOn"].forEach(function(n){ U[n]=gl.getUniformLocation(pr,n); });
   var ifmt = gl.getExtension("OES_texture_float_linear") ? gl.R32F : gl.R16F;
   var htex = gl.createTexture(), fbo = null, ftex = null, fw = 0, fh = 0, pix = null;
   gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D,htex);
@@ -481,16 +493,18 @@ function makeView(canvas){
   mk(6); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);
   gl.texImage2D(gl.TEXTURE_2D,0,gl.R8,1,1,0,gl.RED,gl.UNSIGNED_BYTE,new Uint8Array(1));                          // painted biomes
   mk(7); gl.texImage2D(gl.TEXTURE_2D,0,cfmt,1,1,0,gl.RGBA,gl.FLOAT,new Float32Array(4));                          // prevailing wind, for the cloud streaks
+  mk(8); gl.texImage2D(gl.TEXTURE_2D,0,gl.R8,1,1,0,gl.RED,gl.UNSIGNED_BYTE,new Uint8Array([128]));                 // painted mist: 128 leaves the mist as it is, more adds, less removes
   function uniforms(mode,rw,rh,rad){
     gl.uniform1i(U.uC,1); gl.uniform1i(U.uOv,3); gl.uniform1i(U.uR,4); gl.uniform1i(U.uB,6); gl.uniform1f(U.uView,VIEWN[S.view]); gl.uniform1f(U.uRiv,S.riv&&hasRivers?1:0); gl.uniform1f(U.uHi,S.view==="biome"?S.hi:-1); gl.uniform1f(U.uClim,clim?1:0);
     gl.viewport(0,0,rw,rh); gl.uniform2f(U.uRes,rw,rh); gl.uniform1f(U.uMode,mode);
     gl.uniform1f(U.uLon,view.lon*RAD); gl.uniform1f(U.uLat,view.lat*RAD); gl.uniform1f(U.uRad,rad);
-    gl.uniform1f(U.uSea,S.sea); gl.uniform1f(U.uBand,S.band?1:0); gl.uniform1i(U.uH,0); gl.uniform3fv(U.uSC,satPalette()); gl.uniform1f(U.uRed,(S.pal.custom[7]||S.pal.hue.desert)?0:1); gl.uniform1f(U.uDry,S.dry?1:0); gl.uniform1f(U.uMistOn,S.mistAt==null?0:1); gl.uniform1f(U.uMist,(S.mistAt||0)/METRES-S.sea); gl.uniform1i(U.uW,7); gl.uniform1f(U.uProj,0); gl.uniform1f(U.uLon0,0); gl.uniform1f(U.uSelOn,sel&&!exporting?1:0); if(sel) gl.uniform4f(U.uSel,sel.lonW*RAD,sel.latS*RAD,sel.dLon*RAD,sel.dLat*RAD);
+    gl.uniform1f(U.uSea,S.sea); gl.uniform1f(U.uBand,S.band?1:0); gl.uniform1i(U.uH,0); gl.uniform3fv(U.uSC,satPalette()); gl.uniform1f(U.uRed,(S.pal.custom[7]||S.pal.hue.desert)?0:1); gl.uniform1f(U.uDry,S.dry?1:0); gl.uniform1f(U.uMistOn,S.mistAt==null?0:1); gl.uniform1f(U.uMist,(S.mistAt||0)/METRES-S.sea); gl.uniform1i(U.uW,7); gl.uniform1i(U.uM,8); gl.uniform1f(U.uProj,0); gl.uniform1f(U.uLon0,0); gl.uniform1f(U.uSelOn,sel&&!exporting?1:0); if(sel) gl.uniform4f(U.uSel,sel.lonW*RAD,sel.latS*RAD,sel.dLon*RAD,sel.dLat*RAD);
     var on = dragPaint && hover && !generating;
     gl.uniform1f(U.uBrushOn,on?1:0); gl.uniform1f(U.uBrushR,S.brush.size*RAD);
     if(on) gl.uniform3f(U.uBrush,hover[0],hover[1],hover[2]);
   }
   return {
+    setMist:function(data){ gl.activeTexture(gl.TEXTURE8); gl.texImage2D(gl.TEXTURE_2D,0,gl.R8,MW,MH,0,gl.RED,gl.UNSIGNED_BYTE,data); },
     setWind:function(data){ gl.activeTexture(gl.TEXTURE7); gl.texImage2D(gl.TEXTURE_2D,0,cfmt,CW,CH,0,gl.RGBA,gl.FLOAT,data); },
     setClimate:function(data){ gl.activeTexture(gl.TEXTURE1); gl.texImage2D(gl.TEXTURE_2D,0,cfmt,CW,CH,0,gl.RGBA,gl.FLOAT,data); },
     setOverlay:function(cv){ gl.activeTexture(gl.TEXTURE3); gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,cv); },
@@ -627,7 +641,7 @@ function undo(){
 }
 function beginStroke(c,pressure){
   if(generating) return false;
-  if(S.pmode!=="terrain"&&!clim){ say("Simulate the climate first. Painted biomes and rainfall sit on top of it."); return false; }
+  if(S.pmode!=="terrain"&&S.pmode!=="mist"&&!clim){ say("Simulate the climate first. Painted biomes and rainfall sit on top of it."); return false; }
   stroke={rows:new Map(),kind:S.pmode}; pushUndo(stroke); flatTarget=sampleH(c); lastDir=null; painting=true; strokeTo(c,pressure); flushDirty(); render("lazy"); return true;
 }
 function endStroke(){
@@ -680,23 +694,23 @@ function anySet(arr){ for(var i=0;i<arr.length;i++) if(arr[i]) return true; retu
 function encodePng16(plain){
   var raw=new Uint8Array(TH*(1+TW*2)), p=0, x,y;
   for(y=0;y<TH;y++){ raw[p++]=0; for(x=0;x<TW;x++){ var v=Math.round((h[y*TW+x]+1)*32767.5); raw[p++]=v>>8; raw[p++]=v&255; } }
-  return Promise.all([deflate(raw), !plain&&anySet(bioOv)?deflate(bioOv):null, !plain&&anySet(dP)?deflate(new Uint8Array(dP.buffer.slice(0))):null, !plain&&hasRivers&&rivData?deflate(rivData):null]).then(function(z){
+  return Promise.all([deflate(raw), !plain&&anySet(bioOv)?deflate(bioOv):null, !plain&&anySet(dP)?deflate(new Uint8Array(dP.buffer.slice(0))):null, !plain&&hasRivers&&rivData?deflate(rivData):null, !plain&&mistPainted()?deflate(mistP):null]).then(function(z){
     var ih=new Uint8Array(13), dv=new DataView(ih.buffer); dv.setUint32(0,TW); dv.setUint32(4,TH); ih[8]=16; ih[9]=0;
     var txt="worldsphere\0"+JSON.stringify({v:3,sea:S.sea,gen:S.gen,pins:S.pins,vault:S.vault,pal:S.pal,clim:S.clim,simd:!!clim,band:S.band,dry:S.dry,mistAt:S.mistAt,view:S.view}).replace(/[\u0080-\uffff]/g,function(ch){ return "\\u"+("000"+ch.charCodeAt(0).toString(16)).slice(-4); });
     var tb=new Uint8Array(txt.length); for(var i=0;i<txt.length;i++) tb[i]=txt.charCodeAt(i)&255;
     var parts=[new Uint8Array([137,80,78,71,13,10,26,10]),chunk("IHDR",ih)]; if(!plain) parts.push(chunk("tEXt",tb));
-    if(z[1]) parts.push(chunk("wsBo",z[1])); if(z[2]) parts.push(chunk("wsRn",z[2])); if(z[3]) parts.push(chunk("wsRv",z[3]));   // painted biomes and rainfall: private chunks that other programs ignore
+    if(z[1]) parts.push(chunk("wsBo",z[1])); if(z[2]) parts.push(chunk("wsRn",z[2])); if(z[3]) parts.push(chunk("wsRv",z[3])); if(z[4]) parts.push(chunk("wsMs",z[4]));   // painted biomes and rainfall: private chunks that other programs ignore
     parts.push(chunk("IDAT",z[0]),chunk("IEND",new Uint8Array(0)));
     return new Blob(parts,{type:plain?"image/png":"application/octet-stream"});
   });
 }
 function decodePng16(buf){
-  var b=new Uint8Array(buf), dv=new DataView(buf), p=8, w=0, hh=0, ok=false, parts=[], meta=null, exB=null, exR=null, exV=null;
+  var b=new Uint8Array(buf), dv=new DataView(buf), p=8, w=0, hh=0, ok=false, parts=[], meta=null, exB=null, exR=null, exV=null, exM=null;
   if(b.length<24||b[0]!==137||b[1]!==80) return Promise.resolve(null);
   while(p+8<=b.length){ var len=dv.getUint32(p), type=String.fromCharCode(b[p+4],b[p+5],b[p+6],b[p+7]);
     if(type==="IHDR"){ w=dv.getUint32(p+8); hh=dv.getUint32(p+12); ok=b[p+16]===16&&b[p+17]===0&&b[p+20]===0; }
     else if(type==="IDAT") parts.push(b.subarray(p+8,p+8+len));
-    else if(type==="wsBo") exB=b.subarray(p+8,p+8+len); else if(type==="wsRn") exR=b.subarray(p+8,p+8+len); else if(type==="wsRv") exV=b.subarray(p+8,p+8+len);
+    else if(type==="wsBo") exB=b.subarray(p+8,p+8+len); else if(type==="wsRn") exR=b.subarray(p+8,p+8+len); else if(type==="wsRv") exV=b.subarray(p+8,p+8+len); else if(type==="wsMs") exM=b.subarray(p+8,p+8+len);
     else if(type==="tEXt"){ var t=""; for(var i=p+8;i<p+8+len;i++) t+=String.fromCharCode(b[i]); if(t.indexOf("worldsphere\0")===0){ try{ meta=JSON.parse(t.slice(12)); }catch(e){} } }
     p+=12+len; }
   if(!ok||!w||!hh) return Promise.resolve(null);
@@ -709,7 +723,7 @@ function decodePng16(buf){
         cur[x]=v&255; }
       for(x=0;x<w;x++) out[y*w+x]=((cur[2*x]<<8)|cur[2*x+1])/32767.5-1;
       var tmp=prev; prev=cur; cur=tmp; }
-    return Promise.all([exB?inflate(exB).catch(function(){ return null; }):null, exR?inflate(exR).catch(function(){ return null; }):null, exV?inflate(exV).catch(function(){ return null; }):null]).then(function(ex){ return {w:w,h:hh,data:out,meta:meta,bio:ex[0],rain:ex[1],riv:ex[2]}; });
+    return Promise.all([exB?inflate(exB).catch(function(){ return null; }):null, exR?inflate(exR).catch(function(){ return null; }):null, exV?inflate(exV).catch(function(){ return null; }):null, exM?inflate(exM).catch(function(){ return null; }):null]).then(function(ex){ return {w:w,h:hh,data:out,meta:meta,bio:ex[0],rain:ex[1],riv:ex[2],mist:ex[3]}; });
   });
 }
 function resample(src,w,hh){
@@ -776,6 +790,7 @@ function openWorldBlob(f){
       if(m&&m.gen){ for(var k in S.gen) if(typeof m.gen[k]==="number") S.gen[k]=m.gen[k]; syncGen(); }
       if(m){ if(m.clim&&typeof m.clim.tilt==="number"){ S.clim.tilt=m.clim.tilt; S.clim.warm=+m.clim.warm||0; syncSim(); } if(typeof m.band==="boolean"){ S.band=m.band; syncBand(); } S.dry=!!m.dry; S.mistAt=typeof m.mistAt==="number"?m.mistAt:(m.mist>0?Math.round((+m.sea||0)*METRES+m.mist):null); syncDry(); }
       setRiversFrom(r.riv&&r.riv.length===N?new Uint8Array(r.riv):null);
+      mistP.fill(128); if(r.mist&&r.mist.length===MW*MH) mistP.set(r.mist); if(gView) gView.setMist(mistP);
       S.simd=!!(m&&m.simd); S.view=(m&&m.simd&&VIEWN[m.view]!==undefined)?m.view:(S.view==="sat"?"sat":"elev"); $("hint").textContent="";
       replaceAll(resample(r.data,r.w,r.h), m?"World loaded":"Height image loaded. Mid grey is sea level.", m&&typeof m.sea==="number"?m.sea:0); saveSettings();
       if(S.simd) simulate(); else setView(S.view); return; }
@@ -801,7 +816,7 @@ $("gSeed").addEventListener("change",function(){ S.gen.seed=Math.max(1,Math.min(
 $("gShuffle").addEventListener("click",function(){ S.gen.seed=1+Math.floor(Math.random()*999999); syncGen(); saveSettings(); });
 $("gRandom").addEventListener("click",function(){ if(generating) return; var r=function(a,b){ return Math.round(a+Math.random()*(b-a)); }; S.gen.plates=r(8,24); S.gen.land=r(12,60); S.gen.cluster=r(0,100); S.gen.mount=r(20,85); S.gen.rough=r(25,90); syncGen(); saveSettings(); });
 $("gGo").addEventListener("click",function(){ generate(); });
-$("dry").addEventListener("change",function(){ S.dry=this.checked; if(S.dry&&S.mistAt==null){ S.mistAt=Math.round(S.sea*METRES); syncDry(); } saveSettings(); updateLand(); legend(); render(true); });
+$("dry").addEventListener("change",function(){ S.dry=this.checked; if(S.dry){ S.mistAt=Math.round(S.sea*METRES); syncDry(); } saveSettings(); updateLand(); legend(); render(true); });
 $("mist").addEventListener("input",function(){ var v=+this.value; S.mistAt=v<=-10050?null:v; syncDry(); saveSettings(); render(true); });
 var genId=0, pool=null, poolBad=false;
 function getPool(){
@@ -845,7 +860,7 @@ function generate(first){
 function genUi(p){ $("gGo").textContent=generating?"Cancel":"Generate world"; $("prog").hidden=!generating; if(generating) $("progBar").style.width=Math.round((p||0)*100)+"%"; $("gShuffle").disabled=generating; $("gRandom").disabled=generating; }
 
 /* ---------- Sea level and colours ---------- */
-function syncDry(){ $("dry").checked=S.dry; $("mist").value=S.mistAt==null?-10050:S.mistAt; $("mistV").textContent=S.mistAt==null?"None":S.mistAt.toLocaleString()+" m"; }
+function syncDry(){ $("dry").checked=S.dry; $("mist").value=S.mistAt==null?-10050:S.mistAt; $("mistV").textContent=S.mistAt==null?"None":(S.mistAt>0?"+":"")+S.mistAt.toLocaleString()+" m"; }
 function syncSea(){ var m=Math.round(S.sea*METRES); $("sea").value=m; $("seaV").textContent=(m>0?"+":"")+m.toLocaleString()+" m"; updateLand(); }
 $("sea").addEventListener("input",function(){ if(clim) $("climNote").textContent="The sea level has changed since the climate was simulated. Simulate again to bring it up to date."; S.sea=+this.value/METRES; var m=+this.value; $("seaV").textContent=(m>0?"+":"")+m.toLocaleString()+" m"; saveSettings(); render(true); clearTimeout(statTimer); statTimer=setTimeout(updateLand,60); });
 function syncBand(){ $("vBand").setAttribute("aria-pressed",S.band?"true":"false"); $("vSmooth").setAttribute("aria-pressed",S.band?"false":"true"); }
@@ -924,7 +939,7 @@ function probe(ev,onGlobe){
   var ht=land?Math.round(e*METRES).toLocaleString()+" m high":Math.round(-e*METRES).toLocaleString()+" m deep";
   if(clim&&v!=="elev"){
     var ci=(y>>2)*CW+(x>>2), T=clim.T[ci]-(land?65*e:0), amp=clim.amp[ci], P=clim.P[ci];
-    if(v==="biome"||v==="sat") main=land?BIO[bioAt(i,T,amp,P)][0]+(bioOv[i]?" (painted)":""):seaName(clim.T[ci]);
+    if(v==="biome"||v==="sat") main=land?BIO[bioAt(i,T,amp,P)][0]+(bioOv[i]?" (painted)":""):seaName(clim.T[ci]-6*clim.cont[ci]+2.5*ss01(0.02,0.3,-e));
     else if(v==="temp") main=Math.round(T)+" \u00b0C on average, from "+Math.round(T-amp)+" to "+Math.round(T+amp)+" \u00b0C over the year";
     else if(v==="rain") main=(Math.round(P/10)*10).toLocaleString()+" mm a year";
     else if(v==="hab"){ if(!land) main="Sea"; else { var sl=Math.hypot(h[y*TW+(x+1)%TW]-h[y*TW+(x+TW-1)%TW],h[Math.max(0,y-1)*TW+x]-h[Math.min(TH-1,y+1)*TW+x])/2, rv=0;
@@ -968,7 +983,7 @@ loadSettings(); syncGen(); syncSim(); legend(); syncBand(); applyDrag(); $("sea"
 if(!gView) $("hint").textContent="This browser could not start WebGL 2, so the globe cannot be drawn.";
 pushHeight(); syncSea();
 syncPaint(); buildPins(); $("vault").value=S.vault;
-Promise.all([idbGet("bio"),idbGet("dp")]).then(function(r){ if(r[0]&&r[0].byteLength===N){ bioOv.set(new Uint8Array(r[0])); fixBio(); if(gView) gView.setBio(bioOv); } if(r[1]&&r[1].byteLength===CN*4) dP.set(new Float32Array(r[1])); render(true); });
+Promise.all([idbGet("bio"),idbGet("dp"),idbGet("mistp")]).then(function(r){ if(r[2]&&r[2].byteLength===MW*MH) mistP.set(new Uint8Array(r[2])); if(gView) gView.setMist(mistP); if(r[0]&&r[0].byteLength===N){ bioOv.set(new Uint8Array(r[0])); fixBio(); if(gView) gView.setBio(bioOv); } if(r[1]&&r[1].byteLength===CN*4) dP.set(new Float32Array(r[1])); render(true); });
 syncDry();
 Promise.all([idbGet("h"),idbGet("riv")]).then(function(r){ var buf=r[0];
   if(buf && buf.byteLength===N*4){ h=new Float32Array(buf); pushHeight(); syncSea(); render(true);
