@@ -1,8 +1,9 @@
 /* ---------- Painted layers: biomes and rainfall drawn by hand, sitting on top of the simulation ---------- */
 var bioOv=new Uint8Array(N), dP=new Float32Array(CN), bioDirty=false, rainDirty=false, lastLayerFlush=0, layerTimer=0;
 function fixBio(){ for(var i=0;i<N;i++) if(bioOv[i]>BIO.length) bioOv[i]=BIO.length; }   // worlds saved when there were three wastelands
-var MW=1024, MH=512, mistP=new Uint8Array(MW*MH).fill(128), mistDirty=false, mSin=new Float32Array(MW), mCos=new Float32Array(MW);
+var MW=1024, MH=512, mistP=new Uint8Array(MW*MH*2).fill(128), mistDirty=false, mSin=new Float32Array(MW), mCos=new Float32Array(MW);
 (function(){ for(var i=0;i<MW;i++){ var a=((i+0.5)/MW-0.5)*2*Math.PI; mSin[i]=Math.sin(a); mCos[i]=Math.cos(a); } })();
+function setMistBytes(b){ if(!b) return; if(b.length===MW*MH*2) mistP.set(b); else if(b.length===MW*MH) for(var i=0;i<b.length;i++) mistP[i*2]=b[i]; }   // older saves hold the mist only
 var mistAny=false;
 function mistPainted(){ for(var i=0;i<mistP.length;i++) if(mistP[i]!==128){ mistAny=true; return true; } mistAny=false; return false; }
 var cSin=new Float32Array(CW), cCos=new Float32Array(CW);
@@ -19,8 +20,10 @@ function stampLayer(c,pressure){
   if(S.pmode==="biome"){ var val=S.pbio;
     forBrush(c,TW,TH,sinLon,cosLon,function(i,f,x,y){ if(i<0){ if(stroke&&!stroke.rows.has(y)) stroke.rows.set(y,bioOv.slice(y*TW,y*TW+TW)); return; } bioOv[i]=val; }); bioDirty=true; }
   else if(S.pmode==="mist"){ var ma=S.brush.str/100*36*pressure, mw=Math.min(1,S.brush.str/100*1.5), mt=S.pmist;
-    forBrush(c,MW,MH,mSin,mCos,function(i,f,x,y){ if(i<0){ if(stroke&&!stroke.rows.has(y)) stroke.rows.set(y,mistP.slice(y*MW,y*MW+MW)); return; }
-      var v=mistP[i]; if(mt==="add") v+=ma*f; else if(mt==="remove") v-=ma*f; else v+=(128-v)*mw*f; mistP[i]=v>255?255:v<0?0:Math.round(v); }); mistDirty=true; mistAny=true; }
+    forBrush(c,MW,MH,mSin,mCos,function(i,f,x,y){ if(i<0){ if(stroke&&!stroke.rows.has(y)) stroke.rows.set(y,mistP.slice(y*MW*2,y*MW*2+MW*2)); return; }
+      var k=i*2, v=mistP[k], s=mistP[k+1];
+      if(mt==="add") v+=ma*f; else if(mt==="remove") v-=ma*f; else if(mt==="storm") s+=ma*f; else if(mt==="calm") s-=ma*f; else { v+=(128-v)*mw*f; s+=(128-s)*mw*f; }
+      mistP[k]=v>255?255:v<0?0:Math.round(v); mistP[k+1]=s>255?255:s<0?0:Math.round(s); }); mistDirty=true; mistAny=true; }
   else { var amt=S.brush.str/100*350*pressure, wipe=Math.min(1,S.brush.str/100*1.5), tool=S.prain;
     forBrush(c,CW,CH,cSin,cCos,function(i,f,x,y){ if(i<0){ if(stroke&&!stroke.rows.has(y)) stroke.rows.set(y,dP.slice(y*CW,y*CW+CW)); return; }
       var v=dP[i]; if(tool==="wet") v+=amt*f; else if(tool==="dry") v-=amt*f; else v*=(1-wipe*f); dP[i]=v>8000?8000:v<-8000?-8000:v; }); rainDirty=true; }
@@ -44,7 +47,7 @@ var layerSave=0;
 function saveLayersSoon(){ clearTimeout(layerSave); layerSave=setTimeout(function(){ idbPut("bio",bioOv.buffer.slice(0)); idbPut("dp",dP.buffer.slice(0)); idbPut("mistp",mistP.buffer.slice(0)); },5000); }
 function clearLayers(){ mistAny=false; bioOv.fill(0); dP.fill(0); mistP.fill(128); if(gView) gView.setMist(mistP); if(gView) gView.setBio(bioOv); applyRain(); calcShares(); saveLayersSoon(); }
 function undoLayer(u){
-  if(u.kind==="mist"){ u.rows.forEach(function(r,y){ mistP.set(r,y*MW); }); if(gView) gView.setMist(mistP); saveLayersSoon(); render(true); return; }
+  if(u.kind==="mist"){ u.rows.forEach(function(r,y){ mistP.set(r,y*MW*2); }); if(gView) gView.setMist(mistP); saveLayersSoon(); render(true); return; }
   if(u.kind==="biome"){ u.rows.forEach(function(r,y){ bioOv.set(r,y*TW); }); if(gView) gView.setBio(bioOv); }
   else { u.rows.forEach(function(r,y){ dP.set(r,y*CW); }); applyRain(); }
   calcShares(); legend(); saveLayersSoon(); render(true);
@@ -58,13 +61,13 @@ function guessClimate(latDeg,e){ var ay=Math.abs(Math.sin(latDeg*RAD)), g0=(Math
 function syncPaint(){
   $("toolbar").dataset.mode=S.pmode; $("pMode").value=S.pmode; $("pBio").value=String(S.pbio);
   ["rWet","rDry","rReset"].forEach(function(id){ var el=$(id); el.setAttribute("aria-pressed",el.dataset.rtool===S.prain?"true":"false"); });
-  ["mAdd","mRemove","mReset"].forEach(function(id){ var el=$(id); el.setAttribute("aria-pressed",el.dataset.mtool===S.pmist?"true":"false"); });
+  ["mAdd","mRemove","mStorm","mCalm","mReset"].forEach(function(id){ var el=$(id); el.setAttribute("aria-pressed",el.dataset.mtool===S.pmist?"true":"false"); });
   $("layerNote").textContent="";
 }
 $("pMode").addEventListener("change",function(){ S.pmode=this.value; syncPaint();
   if(S.pmode==="mist"){ if(S.view!=="elev"&&S.view!=="sat"&&S.view!=="biome") setView("sat"); }
   else if(S.pmode!=="terrain"){ if(!clim) say("Simulate the climate first. Painted biomes and rainfall sit on top of it."); else setView(S.pmode==="biome"?"biome":"rain"); } });
-["mAdd","mRemove","mReset"].forEach(function(id){ $(id).addEventListener("click",function(){ S.pmist=this.dataset.mtool; syncPaint(); }); });
+["mAdd","mRemove","mStorm","mCalm","mReset"].forEach(function(id){ $(id).addEventListener("click",function(){ S.pmist=this.dataset.mtool; syncPaint(); }); });
 $("pBio").addEventListener("change",function(){ S.pbio=+this.value; syncPaint(); });
 ["rWet","rDry","rReset"].forEach(function(id){ $(id).addEventListener("click",function(){ S.prain=this.dataset.rtool; syncPaint(); }); });
 $("clearPaint").addEventListener("click",function(){ clearLayers(); legend(); render(true); say("Painted biomes, rainfall and mist removed"); });
