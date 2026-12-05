@@ -1,5 +1,5 @@
 /* ---------- Views and legend ---------- */
-var VIEWN={elev:0,biome:1,temp:2,rain:3,hab:4,jan:5,jul:5,cur:5,sat:6};
+var VIEWN={elev:0,biome:1,temp:2,rain:3,hab:4,jan:5,jul:5,cur:5,sat:6,outline:7};
 function cssCol(c){ return "rgb("+Math.round(c[0]*255)+","+Math.round(c[1]*255)+","+Math.round(c[2]*255)+")"; }
 function ss01(a,b,x){ x=(x-a)/(b-a); x=x<0?0:x>1?1:x; return x*x*(3-2*x); }
 /* these two mirror the map's own rules, so the figures in the legend match what is drawn */
@@ -217,6 +217,7 @@ function simulate(){
       var data=new Float32Array(CN*4); for(i=0;i<CN;i++){ data[i*4]=T[i]; data[i*4+1]=amp[i]; data[i*4+2]=P[i]; data[i*4+3]=cont[i]; }
       clim={T:T,amp:amp,P0:P,P:new Float32Array(CN),data:data,land:land,el:el,jan:jan,jul:jul,cur:{u:cu,v:cv,a:heat},shares:new Float32Array(BIO.length),good:0,cont:cont};
       applyRain(); calcShares();   // painted rainfall is added on top of the simulated amount
+      if(gView){ var wd=new Float32Array(CN*4); for(i=0;i<CN;i++){ wd[i*4]=0.5*(jan.u[i]+jul.u[i]); wd[i*4+1]=0.5*(jan.v[i]+jul.v[i]); } gView.setWind(wd); }
       generating=false; busyUi("cProg"); $("climNote").textContent=""; S.simd=true; saveSettings();
       setView(S.view);
       say("Climate simulated in "+((performance.now()-t0)/1000).toFixed(1)+" s");
