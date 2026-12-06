@@ -439,8 +439,8 @@ bandFn("landC",LT,LC), bandFn("seaC",ST,SC), rampFn("tempC",TEMP), rampFn("rainC
 "   cc*=(1.-.24*storm)*(1.-.34*up2*(1.-up));cc=mix(cc,vec3(1.)*clamp(1.+(f1-f2)*4.,.86,1.08),up*.92);cc=mix(cc,vec3(.99),puff*.6);",
 "   if(uT>0.&&uLtg>.5){vec3 lc=floor(d*36.);float lt=floor(uT*9.),ld=length(d*36.-lc-.5),lg=(exp(-ld*ld*16.)+.3*exp(-ld*ld*3.))*storm*(1.-.75*up);",   /* lightning: brief flickers inside storm cloud, each lit for a frame with a fainter afterglow */
 "    cc+=vec3(.85,.92,1.)*lg*(step(.9995,hv(lc+64.+vec3(mod(lt,811.)*5.,0.,0.)).x)*1.5+step(.9995,hv(lc+64.+vec3(mod(lt-1.,811.)*5.,0.,0.)).x)*.5);}",   /* the upper layer throws a soft shadow on the deck beside it */
-"   if(uBand>.5){float ds=deck-det*.16,st=step(.5,storm);",   /* banded: flat tones with clean edges and no shading: three steps of deck, a darker tone for storms, white for the upper layer */
-"    vec3 cb=mix(vec3(.72,.76,.86),vec3(.93,.94,.97),floor(clamp(smoothstep(.22,.72,ds),0.,.999)*3.)/2.);cb=mix(cb,cb*.82,st*(1.-step(.5,up)));cb=mix(cb,vec3(1.),step(.5,up));",
+"   if(uBand>.5){float ds=deck-det*.16;",   /* banded: flat tones with clean edges and no shading: four steps of one grey-blue */
+"    float bl=floor(clamp(smoothstep(.24,.86,ds),0.,.999)*4.);vec3 cb=mix(vec3(.60,.65,.79),vec3(.85,.875,.935),bl/3.);",
 "    if(uT>0.&&uLtg>.5)cb=mix(cb,vec3(1.,.95,.6),step(.25,dot(cc-min(cc,vec3(1.)),vec3(1.))));",
 "    c=mix(c,cb,smoothstep(.46,.54,mk));}",
 "   else c=mix(c,min(cc,vec3(1.)),mk*mix(.5,1.,max(max(smoothstep(.25,.6,deck),up),puff)));}}",
