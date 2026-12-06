@@ -403,7 +403,7 @@ bandFn("landC",LT,LC), bandFn("seaC",ST,SC), rampFn("tempC",TEMP), rampFn("rainC
 "   c=mix(c,c*vec3(1.,.72,.55)+vec3(.02,0.,0.),uRed*wd*smoothstep(.45,.75,nz));c*=.93+.14*ng;",
 "   if(so<.5){c=mix(c,vec3(.44,.40,.36),smoothstep(.2,.42,e)*.65);c=mix(c,uSC[0],1.-smoothstep(-2.,5.,Ts+k.g));}",
 "   c*=mix(1.,lit,.9);}",
-"  else{float dp=-e;c=mix(vec3(.025,.07,.2),vec3(.05,.17,.36),exp(-dp*9.));c=mix(c,vec3(.1,.36,.47),exp(-dp*140.)*.75);float ia=iceAmt(d,k.r,k.a,-e);if(ia>0.){vec3 ic=uSC[0]*mix(vec3(.87,.92,.97),vec3(1.),fbm(d*12.));c=mix(c,ic,ia*.96);}}}",
+"  else{float dp=-e;c=mix(vec3(.035,.15,.40),vec3(.07,.25,.54),exp(-dp*9.));c=mix(c,vec3(.16,.47,.62),exp(-dp*140.)*.75);float ia=iceAmt(d,k.r,k.a,-e);if(ia>0.){vec3 ic=uSC[0]*mix(vec3(.87,.92,.97),vec3(1.),fbm(d*12.));c=mix(c,ic,ia*.96);}}}",
 " else if(uView<.5){c=isLand?landC(e,fw):seaC(-e,fw);if(uBand<.5)c*=isLand?lit:mix(1.,lit,.35);}",
 " else{vec4 k=texture(uC,uv);float T=k.r-65.*max(e,0.);",
 "  if(uView<1.5){if(isLand){int id=biomeId(T,k.g,k.b);float bo=texture(uB,uv).r*255.;if(bo>.5)id=int(bo+.5)-1;c=BC[id]*mix(1.,lit,.55);if(uHi>-.5&&abs(float(id)-uHi)>.5)c=mix(vec3(dot(c,vec3(.333))),vec3(.15,.16,.21),.72);}",
@@ -439,7 +439,7 @@ bandFn("landC",LT,LC), bandFn("seaC",ST,SC), rampFn("tempC",TEMP), rampFn("rainC
 "   cc*=(1.-.24*storm)*(1.-.34*up2*(1.-up));cc=mix(cc,vec3(1.)*clamp(1.+(f1-f2)*4.,.86,1.08),up*.92);cc=mix(cc,vec3(.99),puff*.6);",
 "   if(uT>0.&&uLtg>.5){vec3 lc=floor(d*36.);float lt=floor(uT*9.),ld=length(d*36.-lc-.5),lg=(exp(-ld*ld*16.)+.3*exp(-ld*ld*3.))*max(smoothstep(.7,1.9,tw+.4*tw2),clamp(ps*1.6,0.,1.))*(1.-.6*up);",   /* lightning: brief flickers only where a storm is twisting the cloud, or where storms have been painted */
 "    cc+=vec3(.85,.92,1.)*lg*(step(.997,hv(lc+64.+vec3(mod(lt,811.)*5.,0.,0.)).x)*1.5+step(.997,hv(lc+64.+vec3(mod(lt-1.,811.)*5.,0.,0.)).x)*.5);}",   /* the upper layer throws a soft shadow on the deck beside it */
-"   float cov=max(max(smoothstep(.56-.24*wet,.70-.24*wet,deck),up*.95),puff*.8);",   /* zoomed out: the same cloud as ordinary weather over the whole globe, fuller where the climate is wet */
+"   float wc=mix(.42,wet,.35),cth=.61-.24*wc-(fbm(d*1.4+vec3(4.4))-.47)*.5;float cov=max(max(smoothstep(cth,cth+.14,deck),up*.95),puff*.8);",   /* zoomed out: the same cloud as ordinary weather over the whole globe; only partly tied to rainfall, with broad regions of more and less cloud, so it does not sit in one belt */
 "   if(uBand>.5){float ds=deck-det*.16;",   /* banded: flat tones with clean edges and no shading: four steps of one grey-blue */
 "    float bl=floor(clamp(smoothstep(.24,.86,ds),0.,.999)*4.);vec3 cb=mix(vec3(.60,.65,.79),vec3(.85,.875,.935),bl/3.);",
 "    if(uT>0.&&uLtg>.5)cb=mix(cb,vec3(1.,.95,.6),step(.25,dot(cc-min(cc,vec3(1.)),vec3(1.))));",
@@ -517,7 +517,7 @@ function makeView(canvas){
     gl.uniform1i(U.uC,1); gl.uniform1i(U.uOv,3); gl.uniform1i(U.uR,4); gl.uniform1i(U.uB,6); gl.uniform1f(U.uView,VIEWN[S.view]); gl.uniform1f(U.uRiv,S.riv&&hasRivers?1:0); gl.uniform1f(U.uHi,S.view==="biome"?S.hi:-1); gl.uniform1f(U.uClim,clim?1:0);
     gl.viewport(0,0,rw,rh); gl.uniform2f(U.uRes,rw,rh); gl.uniform1f(U.uMode,mode);
     gl.uniform1f(U.uLon,view.lon*RAD); gl.uniform1f(U.uLat,view.lat*RAD); gl.uniform1f(U.uRad,rad);
-    gl.uniform1f(U.uSea,S.sea); gl.uniform1f(U.uBand,S.band?1:0); gl.uniform1i(U.uH,0); gl.uniform3fv(U.uSC,satPalette()); gl.uniform1f(U.uRed,(S.pal.custom[7]||S.pal.hue.desert)?0:1); gl.uniform1f(U.uDry,S.dry?1:0); gl.uniform1f(U.uMistOn,S.mistAt==null?0:1); gl.uniform1f(U.uMist,(S.mistAt||0)/METRES-S.sea); gl.uniform1i(U.uW,7); gl.uniform1i(U.uM,8); gl.uniform1f(U.uProj,0); gl.uniform1f(U.uLon0,0); gl.uniform1f(U.uT,exporting?0:1+(performance.now()/1000)%20000); gl.uniform1f(U.uLtg,S.ltg?1:0); gl.uniform1f(U.uOrb,mode?0:orbF()); gl.uniform1f(U.uRoll,mode?0:S.clim.tilt*RAD*orbF()); gl.uniform1f(U.uSelOn,sel&&!exporting?1:0); if(sel) gl.uniform4f(U.uSel,sel.lonW*RAD,sel.latS*RAD,sel.dLon*RAD,sel.dLat*RAD);
+    gl.uniform1f(U.uSea,S.sea); gl.uniform1f(U.uBand,S.band?1:0); gl.uniform1i(U.uH,0); gl.uniform3fv(U.uSC,satPalette()); gl.uniform1f(U.uRed,(S.pal.custom[7]||S.pal.hue.desert)?0:1); gl.uniform1f(U.uDry,S.dry?1:0); gl.uniform1f(U.uMistOn,S.mistAt==null?0:1); gl.uniform1f(U.uMist,(S.mistAt||0)/METRES-S.sea); gl.uniform1i(U.uW,7); gl.uniform1i(U.uM,8); gl.uniform1f(U.uProj,0); gl.uniform1f(U.uLon0,0); gl.uniform1f(U.uT,exporting?0:1+(performance.now()/1000)%20000); gl.uniform1f(U.uLtg,S.ltg?1:0); gl.uniform1f(U.uOrb,mode?0:cloudF()); gl.uniform1f(U.uRoll,mode?0:S.clim.tilt*RAD*orbF()); gl.uniform1f(U.uSelOn,sel&&!exporting?1:0); if(sel) gl.uniform4f(U.uSel,sel.lonW*RAD,sel.latS*RAD,sel.dLon*RAD,sel.dLat*RAD);
     var on = dragPaint && hover && !generating;
     gl.uniform1f(U.uBrushOn,on?1:0); gl.uniform1f(U.uBrushR,S.brush.size*RAD);
     if(on) gl.uniform3f(U.uBrush,hover[0],hover[1],hover[2]);
@@ -576,6 +576,7 @@ function pushHeight(){ if(gView) gView.setHeight(h); }
 
 /* ---------- Projection ---------- */
 function orbF(){ var t=(0.92-view.zoom)/0.3; t=t<0?0:t>1?1:t; return t*t*(3-2*t); }   // 0 close up, 1 fully zoomed out: brings in the clouds, the tilt of the axis and the slow spin
+function cloudF(){ if(dragPaint) return 0; var t=(0.99-view.zoom)/0.27; t=t<0?0:t>1?1:t; return t*t*(3-2*t); }   // the weather clouds come in sooner than the tilt and spin, and are hidden while painting
 function geom(){ var w=gWrap.clientWidth, hh=gWrap.clientHeight; return {cx:w/2, cy:hh/2, R:view.zoom*Math.min(w,hh)/2*0.86, roll:S.clim.tilt*RAD*orbF()}; }
 function unproj(px,py,g){
   var x0=(px-g.cx)/g.R, y0=-(py-g.cy)/g.R, cr=Math.cos(g.roll||0), sr=Math.sin(g.roll||0), x=x0*cr-y0*sr, y=x0*sr+y0*cr, r2=x*x+y*y; if(r2>1) return null;
@@ -843,7 +844,7 @@ setInterval(function(){   // zoomed out: the planet turns slowly on its axis und
   var now=performance.now(), dt=Math.min(0.5,(now-animLast)/1000); animLast=now; animOdd=!animOdd;
   if(document.visibilityState!=="visible"||exporting||generating) return;
   var orb=orbF(), cloudView=(S.view==="elev"||S.view==="biome"||S.view==="sat");
-  if(orb>0){ if(!Object.keys(ptrs).length&&!infoLL&&!pinMode&&!selMode) view.lon=wrapLon(view.lon-1.1*orb*dt); render(); }
+  if(orb>0||cloudF()>0){ if(orb>0&&!Object.keys(ptrs).length&&!infoLL&&!pinMode&&!selMode) view.lon=wrapLon(view.lon-1.1*orb*dt); render(); }
   else if(animOdd&&cloudView&&(S.mistAt!=null||mistAny)) render();
 },50);
 $("ltg").addEventListener("change",function(){ S.ltg=this.checked; saveSettings(); render(); });
