@@ -352,7 +352,7 @@ var VERT = "#version 300 es\nin vec2 a;void main(){gl_Position=vec4(a,0.,1.);}";
 var FRAG = [
 "#version 300 es",
 "precision highp float;",
-"uniform vec4 uSel;uniform vec2 uRes;uniform float uLtg,uT,uSelOn,uProj,uLon0,uMistOn,uDry,uMist,uRed,uMode,uLon,uLat,uRad,uSea,uBand,uBrushR,uBrushOn,uView,uRiv,uHi,uClim;uniform vec3 uBrush;",
+"uniform vec4 uSel;uniform vec2 uRes;uniform float uOrb,uRoll,uLtg,uT,uSelOn,uProj,uLon0,uMistOn,uDry,uMist,uRed,uMode,uLon,uLat,uRad,uSea,uBand,uBrushR,uBrushOn,uView,uRiv,uHi,uClim;uniform vec3 uBrush;",
 "uniform sampler2D uH;uniform sampler2D uC;uniform sampler2D uOv;uniform sampler2D uR;uniform sampler2D uB;uniform sampler2D uW;uniform sampler2D uM;uniform vec3 uSC["+BIO.length+"];out vec4 o;",
 "float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}",
 "float h3(vec3 p){return fract(sin(dot(p,vec3(127.1,311.7,74.7)))*43758.5453);}",
@@ -364,9 +364,9 @@ var FRAG = [
 "float wor(vec3 p){vec3 i=floor(p),f=fract(p);float m=1.;for(int z=-1;z<=1;z++)for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){vec3 g=vec3(float(x),float(y),float(z));vec3 r=g+hv(i+g+64.)-f;m=min(m,dot(r,r));}return sqrt(m);}",   /* distance to the nearest scattered point: gives the puffy, cellular look of cloud tops */
 "vec3 rotA(vec3 v,vec3 k,float a){float c=cos(a),s=sin(a);return v*c+cross(k,v)*s+k*dot(k,v)*(1.-c);}",
 "float fl2(vec3 p,vec3 a,vec3 b,float wa){return fbm(p+a)*wa+fbm(p+b)*(1.-wa);}",   /* two copies of a pattern, each sliding along the flow and fading in as the other fades out, so it moves for ever without smearing */
-"vec3 swirl(vec3 d,float F,float wid,float gain){vec3 i=floor(d*F),o=d;",   /* storms: scattered centres, each twisting the cloud around itself, tighter towards the middle; many places have none and stay smooth */
+"vec3 swirl(vec3 d,float F,float wid,float gain,inout float tw){vec3 i=floor(d*F),o=d;",   /* storms: scattered centres, each twisting the cloud around itself, tighter towards the middle; many places have none and stay smooth */
 " for(int z=-1;z<=1;z++)for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){vec3 g=vec3(float(x),float(y),float(z));vec3 pt=i+g+hv(i+g+64.);float am=hv(i+g+91.).x*2.-1.,aa=abs(am);",
-"  if(aa>.6){float th=length(pt-d*F)/wid;if(th<1.){float w=1.-th*th;o=rotA(o,normalize(pt),sign(am)*(aa-.6)*gain*w*w*w);}}}",
+"  if(aa>.6){float th=length(pt-d*F)/wid;if(th<1.){float w=1.-th*th,an=(aa-.6)*gain*w*w*w;tw+=an;o=rotA(o,normalize(pt),sign(am)*an);}}}",
 " return o;}",
 "float hs(vec2 p,uint s){ivec2 i=ivec2(p);return float(pcg(uint(i.x)+pcg(uint(i.y)+pcg(s))))*(1./4294967296.);}",   /* whole-number scrambler for the stars: the sine-based one leaves rows and grids on some graphics cards */
 "float iceAmt(vec3 d,float T,float cont,float dep){float Te=T-6.*cont+2.5*smoothstep(.02,.3,dep)+3.*(n3(d*3.)-.5);float ic=smoothstep(-1.5,-14.,Te);if(ic<=0.)return 0.;float n=n3(d*38.)*.5+n3(d*95.)*.3+n3(d*230.)*.2;return smoothstep(.98-ic*1.05,1.12-ic*1.05,n);}",   /* sea ice: loose floes at the warm edge, closing up into solid pack towards the cold; it reaches further along cold coasts and over shallow water, and holds back over deep open sea */
@@ -424,10 +424,10 @@ bandFn("landC",LT,LC), bandFn("seaC",ST,SC), rampFn("tempC",TEMP), rampFn("rainC
 "  else if(uView<1.5){c=BC[11]*dk*mix(1.,lit,.55);if(uHi>-.5&&abs(11.-uHi)>.5)c=mix(vec3(dot(c,vec3(.333))),vec3(.15,.16,.21),.72);}",
 "  else if(uView>3.5&&uView<4.5)c="+v3(HAB[0][1])+";}",
 " if(uView<1.5||(uView>5.5&&uView<6.5)){vec2 pt2=texture(uM,uv).rg;float sH=(isLand||uDry>.5)?e:0.,dm=uMist-sH,pm=(pt2.r-.502)*2.2,ps=(pt2.g-.502)*2.2;",   /* mist: cloud filling everything below its level, plus or minus whatever has been painted */
-"  if((uMistOn>.5&&dm>-.008?1.:0.)+pm>.002){",
+"  if((uMistOn>.5&&dm>-.008?1.:0.)+pm+uOrb>.002){",
 "   float wet=clamp((uClim>.5?smoothstep(150.,2200.,texture(uC,uv).b):.5)+ps,0.,1.);",
 "   vec3 ea=normalize(cross(vec3(0.,1.,0.),d)+vec3(1e-5,0.,0.)),no=cross(d,ea);vec2 wv=uClim>.5?texture(uW,uv).rg:vec2(0.);vec3 wn=ea*wv.x+no*wv.y;",   /* the prevailing wind here */
-"   vec3 dw=swirl(swirl(normalize(d+wn*.16),2.4,.95,9.*(.45+wet)),6.5,.95,6.5);",
+"   float tw=0.,tw2=0.;vec3 dw=swirl(swirl(normalize(d+wn*.16),2.4,.95,9.*(.45+wet),tw),6.5,.95,6.5,tw2);",   /* tw: how hard this spot is being twisted by a large storm */
 "   float ph=fract(uT*.016),wa=1.-abs(2.*ph-1.);vec3 fl=(ea*.25+wn*1.7)*.26,oa=-fl*ph,ob=-fl*fract(ph+.5)+vec3(.37,.11,.23);",                                                   /* the globe, twisted by large storms and then by small eddies */
 "   vec3 lo=vec3(.011,.014,.006);float det=fbm(dw*17.+vec3(7.7))-.47,deck=fl2(dw*3.+vec3(5.2),oa*3.,ob*3.,wa)+det*.16,deck2=fl2(dw*3.+vec3(5.2)+lo*3.,oa*3.,ob*3.,wa)+det*.16;",              /* lower layer: a smooth, even deck */
 "   float storm=clamp(smoothstep(.40,.58,fbm(d*2.1+vec3(9.1))+(wet-.5)*.3)+ps*1.3,0.,1.);",                                            /* where the weather is active; elsewhere only the deck shows */
@@ -437,15 +437,16 @@ bandFn("landC",LT,LC), bandFn("seaC",ST,SC), rampFn("tempC",TEMP), rampFn("rainC
 "   float lvl=uMistOn>.5?smoothstep(0.,.012,dm+(deck-.45)*.016):0.;float mk=clamp(lvl+pm,0.,1.);",
 "   vec3 cc=vec3(.78,.82,.89)*mix(.66,.97,smoothstep(.22,.72,deck))*clamp(1.+(deck-deck2)*5.,.85,1.12);",
 "   cc*=(1.-.24*storm)*(1.-.34*up2*(1.-up));cc=mix(cc,vec3(1.)*clamp(1.+(f1-f2)*4.,.86,1.08),up*.92);cc=mix(cc,vec3(.99),puff*.6);",
-"   if(uT>0.&&uLtg>.5){vec3 lc=floor(d*36.);float lt=floor(uT*9.),ld=length(d*36.-lc-.5),lg=(exp(-ld*ld*16.)+.3*exp(-ld*ld*3.))*storm*(1.-.75*up);",   /* lightning: brief flickers inside storm cloud, each lit for a frame with a fainter afterglow */
-"    cc+=vec3(.85,.92,1.)*lg*(step(.9995,hv(lc+64.+vec3(mod(lt,811.)*5.,0.,0.)).x)*1.5+step(.9995,hv(lc+64.+vec3(mod(lt-1.,811.)*5.,0.,0.)).x)*.5);}",   /* the upper layer throws a soft shadow on the deck beside it */
+"   if(uT>0.&&uLtg>.5){vec3 lc=floor(d*36.);float lt=floor(uT*9.),ld=length(d*36.-lc-.5),lg=(exp(-ld*ld*16.)+.3*exp(-ld*ld*3.))*max(smoothstep(.7,1.9,tw+.4*tw2),clamp(ps*1.6,0.,1.))*(1.-.6*up);",   /* lightning: brief flickers only where a storm is twisting the cloud, or where storms have been painted */
+"    cc+=vec3(.85,.92,1.)*lg*(step(.997,hv(lc+64.+vec3(mod(lt,811.)*5.,0.,0.)).x)*1.5+step(.997,hv(lc+64.+vec3(mod(lt-1.,811.)*5.,0.,0.)).x)*.5);}",   /* the upper layer throws a soft shadow on the deck beside it */
+"   float cov=max(max(smoothstep(.56-.24*wet,.70-.24*wet,deck),up*.95),puff*.8);",   /* zoomed out: the same cloud as ordinary weather over the whole globe, fuller where the climate is wet */
 "   if(uBand>.5){float ds=deck-det*.16;",   /* banded: flat tones with clean edges and no shading: four steps of one grey-blue */
 "    float bl=floor(clamp(smoothstep(.24,.86,ds),0.,.999)*4.);vec3 cb=mix(vec3(.60,.65,.79),vec3(.85,.875,.935),bl/3.);",
 "    if(uT>0.&&uLtg>.5)cb=mix(cb,vec3(1.,.95,.6),step(.25,dot(cc-min(cc,vec3(1.)),vec3(1.))));",
-"    c=mix(c,cb,smoothstep(.46,.54,mk));}",
-"   else c=mix(c,min(cc,vec3(1.)),mk*mix(.5,1.,max(max(smoothstep(.25,.6,deck),up),puff)));}}",
+"    c=mix(c,cb,max(smoothstep(.46,.54,mk),uOrb*.92*step(.5,cov)));}",
+"   else c=mix(c,min(cc,vec3(1.)),max(mk*mix(.5,1.,max(max(smoothstep(.25,.6,deck),up),puff)),uOrb*cov));}}",
 " float mn=min(min(hE,hW),min(hN,hS))-uSea,mx=max(max(hE,hW),max(hN,hS))-uSea;",
-" if(mn<0.&&mx>=0.)c=mix(c,vec3(.08,.13,.25),.8);",
+" if(mn<0.&&mx>=0.)c=mix(c,vec3(.08,.13,.25),.8*(1.-.85*uOrb));",   /* the drawn coastline fades away as you pull back to the view from space */
 " if(uBrushOn>.5){float ang=acos(clamp(dot(d,uBrush),-1.,1.));float k2=1.-smoothstep(ringW*.5,ringW*1.5,abs(ang-uBrushR));",
 "  c=mix(c,vec3(1.,.86,.45),k2*.95);c=mix(c,vec3(1.),(1.-smoothstep(ringW,ringW*2.5,ang))*.9);}",
 " if(uSelOn>.5){float slo=atan(d.x,d.z),sla=asin(clamp(d.y,-1.,1.)),dl=mod(slo-uSel.x+6.2831853,6.2831853);",   /* the selected area: everything outside it is dimmed, with a gold edge */
@@ -474,7 +475,7 @@ bandFn("landC",LT,LC), bandFn("seaC",ST,SC), rampFn("tempC",TEMP), rampFn("rainC
 "    else{la=-sx*(1.5707963-rr*1.5707963);lo=atan(cq.x,sx<0.?-cq.y:cq.y);}}",                                          /* north and south polar */
 "   lo+=uLon0;if(!ok){o=vec4(0.);return;}}",
 "  vec3 d=vec3(cos(la)*sin(lo),sin(la),cos(la)*cos(lo));o=vec4(shade(d,.012,2048./uRes.x*(uProj>5.5?uSel.z/6.2831853:1.)),1.);return;}",
-" vec2 p=(fc-uRes*.5)/uRad;float r=length(p);",
+" vec2 p=(fc-uRes*.5)/uRad;float r=length(p);p=vec2(p.x*cos(uRoll)-p.y*sin(uRoll),p.x*sin(uRoll)+p.y*cos(uRoll));",   /* zoomed out, the globe leans over by its axial tilt */
 " vec3 bg=sky(fc);",
 " bg+=vec3(.45,.6,.95)*exp(-(r-1.)*11.)*.38*step(1.,r);",
 " float z=sqrt(max(0.,1.-r*r));float cl=cos(uLat),sl=sin(uLat),co=cos(uLon),so=sin(uLon);",
@@ -494,7 +495,7 @@ function makeView(canvas){
   var buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER,buf);
   gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,1,1]),gl.STATIC_DRAW);
   var loc = gl.getAttribLocation(pr,"a"); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc,2,gl.FLOAT,false,0,0);
-  var U = {}; ["uRes","uMode","uLon","uLat","uRad","uSea","uBand","uH","uC","uOv","uR","uView","uRiv","uHi","uClim","uB","uSC","uRed","uDry","uMist","uMistOn","uW","uM","uProj","uLon0","uSel","uSelOn","uT","uLtg","uBrush","uBrushR","uBrushOn"].forEach(function(n){ U[n]=gl.getUniformLocation(pr,n); });
+  var U = {}; ["uRes","uMode","uLon","uLat","uRad","uSea","uBand","uH","uC","uOv","uR","uView","uRiv","uHi","uClim","uB","uSC","uRed","uDry","uMist","uMistOn","uW","uM","uProj","uLon0","uSel","uSelOn","uT","uLtg","uOrb","uRoll","uBrush","uBrushR","uBrushOn"].forEach(function(n){ U[n]=gl.getUniformLocation(pr,n); });
   var ifmt = gl.getExtension("OES_texture_float_linear") ? gl.R32F : gl.R16F;
   var htex = gl.createTexture(), fbo = null, ftex = null, fw = 0, fh = 0, pix = null;
   gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D,htex);
@@ -516,7 +517,7 @@ function makeView(canvas){
     gl.uniform1i(U.uC,1); gl.uniform1i(U.uOv,3); gl.uniform1i(U.uR,4); gl.uniform1i(U.uB,6); gl.uniform1f(U.uView,VIEWN[S.view]); gl.uniform1f(U.uRiv,S.riv&&hasRivers?1:0); gl.uniform1f(U.uHi,S.view==="biome"?S.hi:-1); gl.uniform1f(U.uClim,clim?1:0);
     gl.viewport(0,0,rw,rh); gl.uniform2f(U.uRes,rw,rh); gl.uniform1f(U.uMode,mode);
     gl.uniform1f(U.uLon,view.lon*RAD); gl.uniform1f(U.uLat,view.lat*RAD); gl.uniform1f(U.uRad,rad);
-    gl.uniform1f(U.uSea,S.sea); gl.uniform1f(U.uBand,S.band?1:0); gl.uniform1i(U.uH,0); gl.uniform3fv(U.uSC,satPalette()); gl.uniform1f(U.uRed,(S.pal.custom[7]||S.pal.hue.desert)?0:1); gl.uniform1f(U.uDry,S.dry?1:0); gl.uniform1f(U.uMistOn,S.mistAt==null?0:1); gl.uniform1f(U.uMist,(S.mistAt||0)/METRES-S.sea); gl.uniform1i(U.uW,7); gl.uniform1i(U.uM,8); gl.uniform1f(U.uProj,0); gl.uniform1f(U.uLon0,0); gl.uniform1f(U.uT,exporting?0:1+(performance.now()/1000)%20000); gl.uniform1f(U.uLtg,S.ltg?1:0); gl.uniform1f(U.uSelOn,sel&&!exporting?1:0); if(sel) gl.uniform4f(U.uSel,sel.lonW*RAD,sel.latS*RAD,sel.dLon*RAD,sel.dLat*RAD);
+    gl.uniform1f(U.uSea,S.sea); gl.uniform1f(U.uBand,S.band?1:0); gl.uniform1i(U.uH,0); gl.uniform3fv(U.uSC,satPalette()); gl.uniform1f(U.uRed,(S.pal.custom[7]||S.pal.hue.desert)?0:1); gl.uniform1f(U.uDry,S.dry?1:0); gl.uniform1f(U.uMistOn,S.mistAt==null?0:1); gl.uniform1f(U.uMist,(S.mistAt||0)/METRES-S.sea); gl.uniform1i(U.uW,7); gl.uniform1i(U.uM,8); gl.uniform1f(U.uProj,0); gl.uniform1f(U.uLon0,0); gl.uniform1f(U.uT,exporting?0:1+(performance.now()/1000)%20000); gl.uniform1f(U.uLtg,S.ltg?1:0); gl.uniform1f(U.uOrb,mode?0:orbF()); gl.uniform1f(U.uRoll,mode?0:S.clim.tilt*RAD*orbF()); gl.uniform1f(U.uSelOn,sel&&!exporting?1:0); if(sel) gl.uniform4f(U.uSel,sel.lonW*RAD,sel.latS*RAD,sel.dLon*RAD,sel.dLat*RAD);
     var on = dragPaint && hover && !generating;
     gl.uniform1f(U.uBrushOn,on?1:0); gl.uniform1f(U.uBrushR,S.brush.size*RAD);
     if(on) gl.uniform3f(U.uBrush,hover[0],hover[1],hover[2]);
@@ -574,9 +575,10 @@ var gView = makeView(gCan);
 function pushHeight(){ if(gView) gView.setHeight(h); }
 
 /* ---------- Projection ---------- */
-function geom(){ var w=gWrap.clientWidth, hh=gWrap.clientHeight; return {cx:w/2, cy:hh/2, R:view.zoom*Math.min(w,hh)/2*0.86}; }
+function orbF(){ var t=(0.92-view.zoom)/0.3; t=t<0?0:t>1?1:t; return t*t*(3-2*t); }   // 0 close up, 1 fully zoomed out: brings in the clouds, the tilt of the axis and the slow spin
+function geom(){ var w=gWrap.clientWidth, hh=gWrap.clientHeight; return {cx:w/2, cy:hh/2, R:view.zoom*Math.min(w,hh)/2*0.86, roll:S.clim.tilt*RAD*orbF()}; }
 function unproj(px,py,g){
-  var x=(px-g.cx)/g.R, y=-(py-g.cy)/g.R, r2=x*x+y*y; if(r2>1) return null;
+  var x0=(px-g.cx)/g.R, y0=-(py-g.cy)/g.R, cr=Math.cos(g.roll||0), sr=Math.sin(g.roll||0), x=x0*cr-y0*sr, y=x0*sr+y0*cr, r2=x*x+y*y; if(r2>1) return null;
   var z=Math.sqrt(1-r2), f0=view.lat*RAD, l0=view.lon*RAD;
   var y1=y*Math.cos(f0)+z*Math.sin(f0), z1=-y*Math.sin(f0)+z*Math.cos(f0);
   var X=x*Math.cos(l0)+z1*Math.sin(l0), Z=-x*Math.sin(l0)+z1*Math.cos(l0);
@@ -836,7 +838,14 @@ $("gRandom").addEventListener("click",function(){ if(generating) return; var r=f
 $("gGo").addEventListener("click",function(){ generate(); });
 $("dry").addEventListener("change",function(){ S.dry=this.checked; if(S.dry){ S.mistAt=Math.round(S.sea*METRES); syncDry(); } saveSettings(); updateLand(); legend(); render(true); });
 /* keep the globe redrawing, about ten times a second, while drifting mist is on screen */
-setInterval(function(){ if(document.visibilityState!=="visible"||exporting) return; if((S.view==="elev"||S.view==="biome"||S.view==="sat")&&(S.mistAt!=null||mistAny)) render(); },100);
+var animLast=0, animOdd=false;
+setInterval(function(){   // zoomed out: the planet turns slowly on its axis under moving cloud. Otherwise the globe only keeps redrawing while drifting mist is on screen
+  var now=performance.now(), dt=Math.min(0.5,(now-animLast)/1000); animLast=now; animOdd=!animOdd;
+  if(document.visibilityState!=="visible"||exporting||generating) return;
+  var orb=orbF(), cloudView=(S.view==="elev"||S.view==="biome"||S.view==="sat");
+  if(orb>0){ if(!Object.keys(ptrs).length&&!infoLL&&!pinMode&&!selMode) view.lon=wrapLon(view.lon-1.1*orb*dt); render(); }
+  else if(animOdd&&cloudView&&(S.mistAt!=null||mistAny)) render();
+},50);
 $("ltg").addEventListener("change",function(){ S.ltg=this.checked; saveSettings(); render(); });
 $("mist").addEventListener("input",function(){ var v=+this.value; S.mistAt=v<=-10050?null:v; syncDry(); saveSettings(); render(true); });
 var genId=0, pool=null, poolBad=false;
@@ -931,7 +940,7 @@ gCan.addEventListener("pointermove",function(ev){
   if(ids.length===2){
     p.x=ev.clientX; p.y=ev.clientY;
     var a=ptrs[ids[0]], b=ptrs[ids[1]], d=Math.hypot(a.x-b.x,a.y-b.y), m={x:(a.x+b.x)/2,y:(a.y+b.y)/2};
-    if(pinch) view.zoom=Math.max(0.6,Math.min(10,view.zoom*d/pinch));
+    if(pinch) view.zoom=Math.max(0.35,Math.min(10,view.zoom*d/pinch));
     if(mid) turn(m.x-mid.x,m.y-mid.y);
     pinch=d; mid=m; render(); return;
   }
@@ -943,7 +952,7 @@ gCan.addEventListener("pointermove",function(ev){
 function up(ev){ if(!ptrs[ev.pointerId]) return; delete ptrs[ev.pointerId]; pinch=0; mid=null; if(dragKind==="sel"){ dragKind=""; endSel(); return; } if(dragKind==="paint") endStroke(); else if(ev.type==="pointerup"&&moved<5&&pinMode){ var pq=local(ev,gWrap), pl=unproj(pq.x,pq.y,geom()); if(pl) pinAt(pl); } else if(ev.type==="pointerup"&&moved<5&&dragKind==="turn"&&!dragPaint){ var iq=local(ev,gWrap), il=unproj(iq.x,iq.y,geom()); if(il) showInfo(il); else hideInfo(); } dragKind=""; }
 gCan.addEventListener("pointerup",up); gCan.addEventListener("pointercancel",up);
 gCan.addEventListener("pointerleave",function(){ $("probe").hidden=true; if(!painting && hover){ hover=null; render(true); } });
-function setZoom(z){ view.zoom=Math.max(0.6,Math.min(10,z)); render(); }
+function setZoom(z){ view.zoom=Math.max(0.35,Math.min(10,z)); render(); }
 gWrap.addEventListener("wheel",function(ev){ ev.preventDefault(); setZoom(view.zoom*Math.exp(-ev.deltaY*0.0015)); },{passive:false});
 $("zoomIn").addEventListener("click",function(){ setZoom(view.zoom*1.4); });
 $("zoomOut").addEventListener("click",function(){ setZoom(view.zoom/1.4); });

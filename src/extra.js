@@ -77,7 +77,8 @@ var pinSel=-1, pinMode="", gPinEls=[], fPinEls=[];
 function proj(lat,lon,g){
   var f=lat*RAD,l=lon*RAD,f0=view.lat*RAD,l0=view.lon*RAD, x=Math.cos(f)*Math.sin(l), y=Math.sin(f), z=Math.cos(f)*Math.cos(l);
   var x1=x*Math.cos(l0)-z*Math.sin(l0), z1=x*Math.sin(l0)+z*Math.cos(l0), y2=y*Math.cos(f0)-z1*Math.sin(f0), z2=y*Math.sin(f0)+z1*Math.cos(f0);
-  return {x:g.cx+x1*g.R, y:g.cy-y2*g.R, vis:z2>0.04};
+  var cr=Math.cos(g.roll||0), sr=Math.sin(g.roll||0);
+  return {x:g.cx+(x1*cr+y2*sr)*g.R, y:g.cy-(-x1*sr+y2*cr)*g.R, vis:z2>0.04};
 }
 function fmtLL(p){ return Math.abs(p.lat).toFixed(1)+"°"+(p.lat>=0?"N":"S")+", "+Math.abs(p.lon).toFixed(1)+"°"+(p.lon>=0?"E":"W"); }
 function buildPins(){
