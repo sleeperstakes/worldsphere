@@ -295,7 +295,7 @@ select{background:var(--raised);border:1px solid var(--line);border-radius:6px;p
       <div class="row"><label for="expMode">Show</label><select id="expMode" style="flex:1;min-width:0"></select></div>
       <div class="row"><label for="expProj">Projection</label><select id="expProj" style="flex:1;min-width:0"></select></div>
       <label class="chk"><input id="expCentre" type="checkbox"> Centre the whole map on the globe's view</label>
-      <div class="btns"><button id="expMap">Export whole map</button><button id="expH">Export height map</button></div>
+      <div class="btns"><button id="expMap">Export whole map</button><button id="expH">Export height map</button><button id="expOrb" title="A picture from low orbit above the middle of the globe, looking towards the top of the screen">Picture from orbit</button></div>
       <div class="btns"><button id="selArea" aria-pressed="false">Select area</button><button id="expArea" disabled>Export area</button><button id="selClear" disabled>Clear</button></div>
       <p class="small" id="selNote" hidden></p>
     </div>
@@ -353,7 +353,7 @@ var FHEAD = [
 "#version 300 es",
 "precision highp float;",
 "uniform vec4 uSel;uniform vec2 uRes;uniform float uOrb,uRoll,uLtg,uT,uSelOn,uProj,uLon0,uMistOn,uDry,uMist,uRed,uMode,uLon,uLat,uRad,uSea,uBand,uBrushR,uBrushOn,uView,uRiv,uHi,uClim;uniform vec3 uBrush;",
-"uniform sampler2D uH;uniform sampler2D uC;uniform sampler2D uOv;uniform sampler2D uR;uniform sampler2D uB;uniform sampler2D uW;uniform sampler2D uM;uniform vec3 uSC["+BIO.length+"];uniform sampler2D uCA;uniform sampler2D uCB;uniform sampler2D uSky;uniform highp sampler3D uN;uniform float uBake;",
+"uniform sampler2D uH;uniform sampler2D uC;uniform sampler2D uOv;uniform sampler2D uR;uniform sampler2D uB;uniform sampler2D uW;uniform sampler2D uM;uniform vec3 uSC["+BIO.length+"];uniform sampler2D uCA;uniform sampler2D uCB;uniform sampler2D uSky;uniform highp sampler3D uN;uniform float uBake;uniform float uFine;uniform vec3 uCam;uniform vec3 uCF;uniform vec3 uCR;uniform vec3 uCU;uniform vec3 uSun;uniform float uFov;float gCov=0.;",
 "vec4 tx(sampler2D s,vec2 u){return textureLod(s,u,0.);}",   /* every lookup names its level outright, so the graphics card can skip whole branches of work instead of running them for every pixel */
 "float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}",
 "float h3(vec3 p){return fract(sin(dot(p,vec3(127.1,311.7,74.7)))*43758.5453);}",
@@ -375,19 +375,21 @@ var FHEAD = [
 "   float wet=clamp((uClim>.5?smoothstep(150.,2200.,tx(uC,uv).b):.5)+ps,0.,1.);",
 "   vec3 ea=normalize(cross(vec3(0.,1.,0.),d)+vec3(1e-5,0.,0.)),no=cross(d,ea);vec2 wv=uClim>.5?tx(uW,uv).rg:vec2(0.);vec3 wn=ea*wv.x+no*wv.y;",   /* the prevailing wind here */
 "   float ph=fract(uT*.016),wa=1.-abs(2.*ph-1.);vec3 fl=(ea*.25+wn*1.7)*.26,oa=-fl*ph,ob=-fl*fract(ph+.5)+vec3(.37,.11,.23);",
-"   float cr=0.,cr2=0.,ey=0.,ey0=0.;vec3 d0=normalize(d+wn*.16),dA=d0,dB=d0;vec2 km=1.+.5*(vec2(ph,fract(ph+.5))-.5);",
+"   float cr=0.,cr2=0.,ey=0.,ey0=0.;vec3 d0=normalize(d+wn*.16*(1.-uFine)),dA=d0,dB=d0;vec2 km=1.+.5*(vec2(ph,fract(ph+.5))-.5);",
 "   swirl(d0,2.4,2.6*(.7+.3*wet),vec3(-.3,.6,.56),0.,km,uT,dA,dB,cr,ey0);swirl(d0,6.5,2.4,vec3(.1,.22,.85),1.,km,uT,dA,dB,cr2,ey);float cb=cr*.5+cr2;",   /* large mid-latitude lows, then smaller tight ones that stay off the equator; cb: how deep inside a storm this spot is */
-"   vec3 lo=vec3(.011,.014,.006);float det=fl2(dA*17.+vec3(7.7),dB*17.+vec3(7.7),wa)-.47,bo=det*(.16+.45*min(cb,1.))+cb*.07;",
+"   vec3 lo=vec3(.011,.014,.006);float det=fl2(dA*17.+vec3(7.7),dB*17.+vec3(7.7),wa)-.47,fn=uFine>.5?.6*(fl2(dA*61.+vec3(3.1),dB*61.+vec3(3.1),wa)-.47)+.35*(fbm(d0*230.+vec3(8.3))-.47):0.,bo=det*(.16+.45*min(cb,1.))+cb*.07+fn*.2;",
 "   float deck=fl2(dA*3.+vec3(5.2)+oa*3.,dB*3.+vec3(5.2)+ob*3.,wa)+bo,deck2=fl2(dA*3.+vec3(5.2)+(oa+lo)*3.,dB*3.+vec3(5.2)+(ob+lo)*3.,wa)+bo;",   /* lower layer: a smooth, even deck, thicker where a storm draws cloud in */
 "   float storm=clamp(max(smoothstep(.40,.58,fbm(d*2.1+vec3(9.1))+(wet-.5)*.08),smoothstep(.1,.6,cb))+ps*1.3,0.,1.);",   /* where the weather is active; elsewhere only the deck shows */
-"   float bu=det*(.24+.9*min(cb,1.))+cb*.11,f1=fl2(dA*5.+vec3(1.3)+oa*5.,dB*5.+vec3(1.3)+ob*5.,wa)+bu,f2=fl2(dA*5.+vec3(1.3)+(oa+lo)*5.,dB*5.+vec3(1.3)+(ob+lo)*5.,wa)+bu;",
+"   float bu=det*(.24+.9*min(cb,1.))+cb*.11+fn*.3,f1=fl2(dA*5.+vec3(1.3)+oa*5.,dB*5.+vec3(1.3)+ob*5.,wa)+bu,f2=fl2(dA*5.+vec3(1.3)+(oa+lo)*5.,dB*5.+vec3(1.3)+(ob+lo)*5.,wa)+bu;",
 "   float up=(1.-ey)*storm*smoothstep(.36,.66,f1*.8+(1.-abs(f1*2.13-1.))*.2),up2=(1.-ey)*storm*smoothstep(.36,.66,f2*.8+(1.-abs(f2*2.13-1.))*.2);",   /* upper layer: brighter folded bands and filaments, only in active weather; the strongest small storms keep a clear eye */
 "   float puff=smoothstep(.55,.68,fbm(d0*55.+vec3(2.9)))*smoothstep(.50,.64,fbm(d*5.+vec3(3.3)))*(1.-up)*(1.-storm*.7);",     /* patches of small heaped cloud in the calm areas */
 "   vec3 cc=vec3(.78,.82,.89)*mix(.66,.97,smoothstep(.22,.72,deck))*clamp(1.+(deck-deck2)*5.,.85,1.12);",
 "   cc*=(1.-.24*storm)*(1.-.34*up2*(1.-up));cc=mix(cc,vec3(1.)*clamp(1.+(f1-f2)*4.,.86,1.08),up*.92);cc=mix(cc,vec3(.99),puff*.6);",
 "   if(uT>0.&&uLtg>.5){vec3 lc=floor(d*36.);float lt=floor(uT*9.),ld=length(d*36.-lc-.5),lg=(exp(-ld*ld*16.)+.3*exp(-ld*ld*3.))*max(smoothstep(.25,.7,cb),clamp(ps*1.6,0.,1.))*(1.-.6*up);",   /* lightning: brief flickers only where a storm is twisting the cloud, or where storms have been painted */
 "    cc+=vec3(.85,.92,1.)*lg*(step(.997,hv(lc+64.+vec3(mod(lt,811.)*5.,0.,0.)).x)*1.5+step(.997,hv(lc+64.+vec3(mod(lt-1.,811.)*5.,0.,0.)).x)*.5);}",   /* the upper layer throws a soft shadow on the deck beside it */
-"   float cov=0.;if(orb>0.){float wc=mix(.42,wet,.12),cth=.61-.24*wc-(fbm(d*1.4+vec3(4.4))-.47)*.6-.04*smoothstep(.55,.8,abs(d.y));cov=max(max(smoothstep(cth,cth+.14,deck)*(1.-ey),up*.95),puff*.8*(1.-ey));}",   /* zoomed out: the same cloud as ordinary weather over the whole globe; only partly tied to rainfall, with broad regions of more and less cloud, so it does not sit in one belt */
+"   float cov=0.;if(orb>0.){float wc=mix(.42,wet,.12),cth=.61-.24*wc-(fbm(d*1.4+vec3(4.4))-.47)*.6-.04*smoothstep(.55,.8,abs(d.y));cov=max(max(smoothstep(cth,cth+.14-.08*uFine,deck)*(1.-ey),up*.95),puff*.8*(1.-ey));}",   /* zoomed out: the same cloud as ordinary weather over the whole globe; only partly tied to rainfall, with broad regions of more and less cloud, so it does not sit in one belt */
+"   if(uFine>.5){vec3 st=normalize(uSun-d*dot(d,uSun))*.003,e2=d+st;float g=.42*fbm(d*13.+vec3(4.4))+.36*fbm(d*38.+vec3(6.1))+.17*fbm(d*140.+vec3(2.7))+.10*fbm(d*520.+vec3(9.2)),g2=.42*fbm(e2*13.+vec3(4.4))+.36*fbm(e2*38.+vec3(6.1))+.17*fbm(e2*140.+vec3(2.7))+.10*fbm(e2*520.+vec3(9.2));",   /* close up: the cover breaks into heaps and clumps, each lit on its sunward side */
+"    cov=smoothstep(.36,.66,cov*.86+(g-.47)*1.6);cc=mix(cc,vec3(1.),.5)*(1.+clamp((g-g2)*5.,-.26,.12))*mix(.84,1.,smoothstep(.3,.6,g));}",
 "   A=vec4(min(cc,vec3(1.)),clamp(dot(cc-min(cc,vec3(1.)),vec3(1.)),0.,1.));B=vec4(deck*.7,max(max(smoothstep(.25,.6,deck),up),puff),cov,(deck-det*.16)*.7);}",
 "vec3 sky(vec2 fc){vec2 q=(fc-uRes*.5)/uRes.y;float along=dot(q,vec2(.82,.57)),across=dot(q,vec2(-.57,.82))+.06*sin(along*3.)-.05;",   /* a dense field of pinpoint stars, with a Milky Way: a mottled glowing band crossed by dark dust lanes */
 " float f1=fbm(vec3(q*3.2,1.)),f2=fbm(vec3(q*7.5+3.,5.)),bw=.17+.05*f1;float band=exp(-across*across/(bw*bw));",
@@ -461,15 +463,25 @@ bandFn("landC",LT,LC), bandFn("seaC",ST,SC), rampFn("tempC",TEMP), rampFn("rainC
 "   if(uBand>.5){float bl=floor(clamp(smoothstep(.24,.86,B.a/.7),0.,.999)*4.);vec3 cb=mix(vec3(.60,.65,.79),vec3(.85,.875,.935),bl/3.);",   /* banded: flat tones with clean edges and no shading: four steps of one grey-blue */
 "    if(uT>0.&&uLtg>.5)cb=mix(cb,vec3(1.,.95,.6),step(.25,A.a));",
 "    c=mix(c,cb,max(smoothstep(.46,.54,mk),uOrb*.92*step(.5,B.b)));}",
-"   else c=mix(c,A.rgb,max(mk*mix(.5,1.,B.g),uOrb*B.b));}}",
+"   else{gCov=max(mk*mix(.5,1.,B.g),uOrb*B.b);c=mix(c,A.rgb,gCov);}}}",
 " float mn=min(min(hE,hW),min(hN,hS))-uSea,mx=max(max(hE,hW),max(hN,hS))-uSea;",
-" if(mn<0.&&mx>=0.)c=mix(c,vec3(.08,.13,.25),.8*(1.-.85*uOrb));",   /* the drawn coastline fades away as you pull back to the view from space */
+" if(mn<0.&&mx>=0.)c=mix(c,vec3(.08,.13,.25),.8*(1.-.85*uOrb)*(1.-uFine));",   /* the drawn coastline fades away as you pull back to the view from space */
 " if(uBrushOn>.5){float ang=acos(clamp(dot(d,uBrush),-1.,1.));float k2=1.-smoothstep(ringW*.5,ringW*1.5,abs(ang-uBrushR));",
 "  c=mix(c,vec3(1.,.86,.45),k2*.95);c=mix(c,vec3(1.),(1.-smoothstep(ringW,ringW*2.5,ang))*.9);}",
 " if(uSelOn>.5){float slo=atan(d.x,d.z),sla=asin(clamp(d.y,-1.,1.)),dl=mod(slo-uSel.x+6.2831853,6.2831853);",   /* the selected area: everything outside it is dimmed, with a gold edge */
 "  float ed=min(min(dl,uSel.z-dl)*max(.05,cos(sla)),min(sla-uSel.y,uSel.y+uSel.w-sla));if(ed<0.)c*=.42;else c=mix(c,vec3(1.,.86,.45),1.-smoothstep(ringW*.2,ringW*.6,ed));}",
 " return c;}",
 "void main(){vec2 fc=gl_FragCoord.xy;",
+" if(uMode>3.5){vec2 q=(fc-uRes*.5)/(uRes.y*.5);vec3 rd=normalize(uCF+q.x*uFov*uCR-q.y*uFov*uCU);float b=dot(uCam,rd),h=b*b-dot(uCam,uCam)+1.;vec3 col;",
+"  vec3 pc=uCam-rd*min(b,0.);float hc=length(pc)-1.,sunL=smoothstep(-.25,.35,dot(normalize(pc),uSun));",
+"  if(h>0.&&b<0.){float t=-b-sqrt(h);vec3 d=normalize(uCam+rd*t);float mu=max(dot(d,-rd),0.),px=t*2.*uFov/uRes.y;",
+"   col=shade(d,1.6*px,326.*px/max(mu,.25));float sd=dot(d,uSun),day=smoothstep(-.2,.3,sd);",
+"   vec3 st=normalize(uSun-d*sd);vec4 A2,B2;clouds(normalize(d+st*.006),vec2(atan(d.x,d.z)/6.2831853+.5,.5-asin(clamp(d.y,-1.,1.))/3.1415927),1.,A2,B2);",
+"   col*=1.-.55*B2.b*(1.-gCov*.85);col*=mix(.05,1.,day)*(.72+.38*clamp(sd,0.,1.));",
+"   float sp=pow(max(dot(d,normalize(uSun-rd)),0.),90.);vec2 uvh=vec2(atan(d.x,d.z)/6.2831853+.5,.5-asin(clamp(d.y,-1.,1.))/3.1415927);float seaK=uDry>.5?0.:smoothstep(.0,-.004,tx(uH,uvh).r-uSea);col+=vec3(1.,.96,.88)*(sp*.6+pow(sp,.12)*.10)*(1.-gCov)*day*seaK;",
+"   float hz=pow(1.-mu,2.6);col=mix(col,mix(vec3(.30,.50,.95),vec3(.80,.90,1.),hz*hz)*day,.10+.80*hz);}",
+"  else{col=texelFetch(uSky,ivec2(fc),0).rgb*.0;float hh=max(hc,0.);col+=(vec3(.85,.93,1.)*exp(-hh*520.)+vec3(.22,.42,1.)*exp(-hh*60.)*1.05+vec3(.08,.12,.6)*exp(-hh*26.)*.5)*sunL;}",
+"  col=pow(clamp(col,0.,1.),vec3(.92));o=vec4(col,1.);return;}",
 " if(uMode>.5){vec2 uv=fc/uRes;float lo=(uv.x-.5)*6.2831853,la=(.5-uv.y)*3.1415927;bool ok=true;",
 "  if(uProj>.5){vec2 q=vec2(uv.x-.5,.5-uv.y);",
 "   if(uProj<1.5){lo=q.x*6.2831853;la=atan(sinh(q.y*6.2831853));}",                                                   /* Mercator */
@@ -501,7 +513,7 @@ function makeView(canvas){
   if(!gl) return null;
   function sh(t,src){ var s=gl.createShader(t); gl.shaderSource(s,src); gl.compileShader(s);
     if(!gl.getShaderParameter(s,gl.COMPILE_STATUS)) console.error(gl.getShaderInfoLog(s)); return s; }
-  var UN = ["uRes","uMode","uLon","uLat","uRad","uSea","uBand","uH","uC","uOv","uR","uView","uRiv","uHi","uClim","uB","uSC","uRed","uDry","uMist","uMistOn","uW","uM","uProj","uLon0","uSel","uSelOn","uT","uLtg","uOrb","uRoll","uBrush","uBrushR","uBrushOn","uCA","uCB","uSky","uN","uBake"];
+  var UN = ["uRes","uMode","uLon","uLat","uRad","uSea","uBand","uH","uC","uOv","uR","uView","uRiv","uHi","uClim","uB","uSC","uRed","uDry","uMist","uMistOn","uW","uM","uProj","uLon0","uSel","uSelOn","uT","uLtg","uOrb","uRoll","uBrush","uBrushR","uBrushOn","uCA","uCB","uSky","uN","uBake","uFine","uCam","uCF","uCR","uCU","uSun","uFov"];
   var vs = sh(gl.VERTEX_SHADER,VERT);
   function prog(src){ var p=gl.createProgram(), u={}; gl.attachShader(p,vs); gl.attachShader(p,sh(gl.FRAGMENT_SHADER,src)); gl.bindAttribLocation(p,0,"a"); gl.linkProgram(p);
     UN.forEach(function(n){ u[n]=gl.getUniformLocation(p,n); }); return {p:p,u:u}; }
@@ -596,6 +608,27 @@ function makeView(canvas){
       gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,ftex,0); fw=0; fh=0;
       var px=new Uint8ClampedArray(w*hh*4); use(P0); uniforms(1,w,hh,1); gl.uniform1f(U.uProj,proj||0); gl.uniform1f(U.uLon0,(lon0||0)*RAD); gl.clearColor(0,0,0,0); gl.clear(gl.COLOR_BUFFER_BIT); gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
       gl.readPixels(0,0,w,hh,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array(px.buffer)); gl.bindFramebuffer(gl.FRAMEBUFFER,null); return px;
+    },
+    horizonPixels:function(w,hh,o){   // a picture from low orbit above the middle of the globe's view, looking towards the planet's edge
+      if(w>gl.getParameter(gl.MAX_TEXTURE_SIZE)) return null; o=o||{};
+      var alt=o.alt||0.3, fov=o.fov||0.5, hd=(o.heading||0)*RAD, roll=(o.roll||0)*RAD, hor=o.horizon==null?0.45:o.horizon;
+      var la=view.lat*RAD, lo=view.lon*RAD, cl=Math.cos(la), sl=Math.sin(la), co=Math.cos(lo), so=Math.sin(lo);
+      var n=[cl*so,sl,cl*co], N=[-sl*so,cl,-sl*co], E=[co,0,-so], ch=Math.cos(hd), sh=Math.sin(hd);
+      var add=function(a,b,k){ return [a[0]+b[0]*k,a[1]+b[1]*k,a[2]+b[2]*k]; }, dot=function(a,b){ return a[0]*b[0]+a[1]*b[1]+a[2]*b[2]; },
+          nrm=function(a){ var l=Math.hypot(a[0],a[1],a[2]); return [a[0]/l,a[1]/l,a[2]/l]; }, cross=function(a,b){ return [a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]]; };
+      var ft=add([N[0]*ch,N[1]*ch,N[2]*ch],E,sh), up=nrm(add(n,ft,-(o.back==null?0.35:o.back))), cam=[up[0]*(1+alt),up[1]*(1+alt),up[2]*(1+alt)];
+      var fwd=nrm(add(ft,up,-dot(ft,up))), pitch=Math.acos(1/(1+alt))+Math.atan(hor*fov), F=nrm(add([fwd[0]*Math.cos(pitch),fwd[1]*Math.cos(pitch),fwd[2]*Math.cos(pitch)],up,-Math.sin(pitch)));
+      var R=nrm(cross(F,up)), Uv=cross(R,F), cr=Math.cos(roll), sr=Math.sin(roll), R2=add([R[0]*cr,R[1]*cr,R[2]*cr],Uv,sr), U2=add([Uv[0]*cr,Uv[1]*cr,Uv[2]*cr],R,-sr);
+      var sa=(o.sunAz==null?25:o.sunAz)*RAD, se=(o.sunEl==null?28:o.sunEl)*RAD, sun=nrm(add(add([fwd[0]*Math.cos(sa)*Math.cos(se),fwd[1]*Math.cos(sa)*Math.cos(se),fwd[2]*Math.cos(sa)*Math.cos(se)],R,Math.sin(sa)*Math.cos(se)),up,Math.sin(se)));
+      if(!fbo){ fbo=gl.createFramebuffer(); ftex=gl.createTexture(); }
+      bakeSky(w,hh); sW=0;
+      gl.bindFramebuffer(gl.FRAMEBUFFER,fbo); gl.activeTexture(gl.TEXTURE5); gl.bindTexture(gl.TEXTURE_2D,ftex);
+      gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,w,hh,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
+      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,ftex,0); fw=0; fh=0;
+      var px=new Uint8ClampedArray(w*hh*4); use(P0); uniforms(4,w,hh,1);
+      gl.uniform1f(U.uOrb,1); gl.uniform1f(U.uFine,o.fine==null?1:o.fine); gl.uniform1f(U.uFov,fov); gl.uniform3fv(U.uCam,cam); gl.uniform3fv(U.uCF,F); gl.uniform3fv(U.uCR,R2); gl.uniform3fv(U.uCU,U2); gl.uniform3fv(U.uSun,sun);
+      gl.drawArrays(gl.TRIANGLE_STRIP,0,4); gl.readPixels(0,0,w,hh,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array(px.buffer)); gl.uniform1f(U.uFine,0); gl.bindFramebuffer(gl.FRAMEBUFFER,null); return px;
     },
     drawFlat:function(cv){   // drawn off screen by the same context, then copied to the flat map's own canvas
       var dpr = Math.min(window.devicePixelRatio||1, 2), w = Math.max(2,Math.round(cv.clientWidth*dpr)), hh = Math.max(2,Math.round(cv.clientHeight*dpr));
@@ -835,6 +868,16 @@ function exportPicture(area){
   var nm="world-"+S.gen.seed+"-"+(mode==="cur"?S.view:mode)+(area?"-area":pj[0]?"-"+pj[1].toLowerCase().replace(/[^a-z]+/g,"-"):"")+".png";
   cv.toBlob(function(blob){ if(!blob){ say("This browser could not build the image."); return; } saveFile(nm,blob); },"image/png");
 }
+function exportOrbit(){   // a wide picture from low orbit: the planet's edge, the air glowing along it, cloud close enough to show its texture
+  say("Preparing the image."); var keep={view:S.view,band:S.band,hi:S.hi}, w=2560, hh=1440, px;
+  exporting=true; S.view="sat"; S.band=false; S.hi=-1;
+  try{ px=gView.horizonPixels(w,hh,{alt:0.14,roll:-10}); }catch(e){ px=null; } if(!px){ w=1280; hh=720; try{ px=gView.horizonPixels(w,hh,{alt:0.14,roll:-10}); }catch(e2){ px=null; } }
+  S.view=keep.view; S.band=keep.band; S.hi=keep.hi; exporting=false; render(true);
+  if(!px){ say("This browser could not build the image."); return; }
+  var cv=document.createElement("canvas"); cv.width=w; cv.height=hh; cv.getContext("2d").putImageData(new ImageData(px,w,hh),0,0);
+  cv.toBlob(function(blob){ if(!blob){ say("This browser could not build the image."); return; } saveFile("world-"+S.gen.seed+"-from-orbit.png",blob); },"image/png");
+}
+$("expOrb").addEventListener("click",exportOrbit);
 $("expMap").addEventListener("click",function(){ exportPicture(false); });
 $("expArea").addEventListener("click",function(){ exportPicture(true); });
 function setSel(a,b,direct){   // a box between two corners; on the globe it takes the shorter way round, on the flat map it never crosses the edge
