@@ -22,6 +22,14 @@
 }
 *{box-sizing:border-box}
 html,body{height:100%;margin:0}
+#loading{position:fixed;inset:0;z-index:1000;background:var(--void);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;transition:opacity .45s ease}
+#loading.gone{opacity:0;pointer-events:none}
+.ldPlanet{width:74px;height:74px;border-radius:50%;position:relative;background:radial-gradient(circle at 34% 30%,#6fa3e8,#24508f 55%,#0d2146);box-shadow:0 0 26px rgba(90,150,255,.35);margin-bottom:8px}
+.ldPlanet i{position:absolute;inset:-14px;border-radius:50%;border:2px solid transparent;border-top-color:#e9b949;border-right-color:rgba(233,185,73,.35);animation:ldSpin 1.1s linear infinite;will-change:transform}
+.ldName{font-family:var(--display);font-size:24px;letter-spacing:.03em;color:var(--text)}
+.ldMsg{font-size:13px;opacity:.65}
+@keyframes ldSpin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.ldPlanet i{animation-duration:4s}}
 body{background:var(--void);color:var(--text);font-family:var(--body);font-size:14px;line-height:1.45;display:flex;flex-direction:column}
 button,select,input{font:inherit;color:inherit}
 button,.filebtn{background:var(--raised);border:1px solid var(--line);border-radius:6px;padding:6px 11px;cursor:pointer}
@@ -146,6 +154,7 @@ select{background:var(--raised);border:1px solid var(--line);border-radius:6px;p
 </style>
 </head>
 <body>
+<div id="loading" role="status" aria-live="polite"><div class="ldPlanet"><i></i></div><div class="ldName">Worldsphere</div><div class="ldMsg">Building the world…</div></div>
 <header class="bar">
   <h1>Worldsphere Maker</h1>
   <span class="tag">Heightmap, erosion and climate</span>
@@ -303,7 +312,11 @@ select{background:var(--raised);border:1px solid var(--line);border-radius:6px;p
 </main>
 
 <script>
-(function(){
+function __boot(){
+var ldNeed={gfx:1,world:1};   // the loading screen stays until the graphics are built and the first world is on the globe
+function ldReady(k){ delete ldNeed[k]; for(var n in ldNeed) return; var L=document.getElementById("loading"); if(!L) return;
+  L.classList.add("gone"); setTimeout(function(){ if(L.parentNode) L.parentNode.removeChild(L); },600); }
+setTimeout(function(){ ldNeed={}; ldReady("x"); },25000);
 "use strict";
 var $ = function(id){ return document.getElementById(id); };
 var VIEWER = /*VIEWER*/true;
@@ -696,7 +709,8 @@ function makeView(canvas){
     gl.attachShader(p,vs); gl.attachShader(p,sh(gl.FRAGMENT_SHADER,src)); gl.bindAttribLocation(p,0,"a"); gl.linkProgram(p); if(!gl.getProgramParameter(p,gl.LINK_STATUS)) return null;
     UN.forEach(function(n){ u[n]=gl.getUniformLocation(p,n); }); return {p:p,u:u}; }
   var P0 = prog(FRAG), P1 = null, P2 = null, U = P0.u;   // P0 draws the globe and the flat map. P1 draws the sky and the cloud pictures P0 reads; it is built just after the first picture is on screen. P2 works the cloud out afresh for exported pictures; it is built the first time one is asked for
-  setTimeout(function(){ try{ P1=prog(FBAKE,["CLOUDS"]); }catch(e){ P1=null; } if(P1&&typeof render==="function") render(true); },30);
+  setTimeout(function(){ try{ P1=prog(FBAKE,["CLOUDS"]); }catch(e){ P1=null; } if(P1&&typeof render==="function") render(true);
+    ldReady("gfx"); },30);
   function exportProg(){ if(!P2){ try{ P2=prog(FRAG,["CLOUDS","HORIZON"]); }catch(e){ P2=null; } } return P2; }
   function use(P){ gl.useProgram(P.p); U=P.u; }
   use(P0);
@@ -1160,7 +1174,7 @@ function generate(first){
   runRows(id,{W:TW,H:TH,seed:g.seed,plates:g.plates,land:g.land/100,mount:g.mount/100,rough:g.rough/100,cluster:g.cluster/100},genUi,function(res){
     if(id!==genId) return; generating=false; genUi();
     var secs=((performance.now()-t0)/1000).toFixed(1);
-    if(first){ h=res; S.sea=0; syncSea(); pushHeight(); changed(); render(true); say("World "+g.seed+" generated in "+secs+" s"); }
+    if(first){ h=res; S.sea=0; syncSea(); pushHeight(); changed(); render(true); say("World "+g.seed+" generated in "+secs+" s"); ldReady("world"); }
     else { clearLayers(); replaceAll(res,"World "+g.seed+" generated in "+secs+" s",0); }
     saveSettings();
   });
@@ -1784,13 +1798,17 @@ syncDry();
 Promise.all([idbGet("h"),idbGet("riv")]).then(function(r){ var buf=r[0];
   if(buf && buf.byteLength===N*4){ h=new Float32Array(buf); pushHeight(); syncSea(); render(true);
     if(r[1]&&r[1].byteLength===N){ var keep=S.riv; rivData=new Uint8Array(r[1]); if(gView) gView.setRivers(rivData); hasRivers=true; $("riv").disabled=false; $("riv").checked=S.riv=keep||VIEWER; }
-    if(S.simd) simulate(); }
+    if(S.simd) simulate(); ldReady("world"); }
   else if(!VIEWER) generate(true);
-  else $("hint").textContent="Open a world file saved from the Worldsphere Maker";
+  else { $("hint").textContent="Open a world file saved from the Worldsphere Maker"; ldReady("world"); }
 });
 if(window.ResizeObserver){ var ro=new ResizeObserver(function(){ render(true); }); ro.observe(gWrap); ro.observe(fWrap); }
 window.addEventListener("resize",function(){ render(true); });
 render(true);
+/*END*/
+}
+(function(){ var done=false, go=function(){ if(done) return; done=true; __boot(); };   // let the loading screen reach the display before the heavy work starts
+  requestAnimationFrame(function(){ setTimeout(go,40); }); setTimeout(go,1500);
 })();
 </script>
 </body>
