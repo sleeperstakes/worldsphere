@@ -812,7 +812,7 @@ function saveFile(name,blob){
   var a=document.createElement("a"); a.href=URL.createObjectURL(blob); a.download=name; document.body.appendChild(a); a.click(); a.remove();
   setTimeout(function(){ URL.revokeObjectURL(a.href); },4000); say("Saved "+name+"."); return Promise.resolve();
 }
-$("saveH").addEventListener("click",function(){ say("Preparing the file."); encodePng16(false).then(function(blob){ return blob.arrayBuffer(); }).then(function(ab){ return desk?saveFile("world-"+S.gen.seed+".worldsphere",new Blob([ab])):saveFile("world-"+S.gen.seed+"-worldsphere.zip",zipOne("world.png",new Uint8Array(ab))); }).catch(function(){ say("This browser could not build the file."); }); });
+$("saveH").addEventListener("click",function(){ say("Preparing the file."); encodePng16(false).then(function(blob){ return blob.arrayBuffer(); }).then(function(ab){ return (desk||!window.claude)?saveFile("world-"+S.gen.seed+".worldsphere",new Blob([ab])):saveFile("world-"+S.gen.seed+"-worldsphere.zip",zipOne("world.png",new Uint8Array(ab))); }).catch(function(){ say("This browser could not build the file."); }); });
 $("expH").addEventListener("click",function(){ say("Preparing the file."); encodePng16(true).then(function(blob){ return saveFile("world-"+S.gen.seed+"-height.png",blob); }).catch(function(){ say("This browser could not build the file."); }); });
 /* ---------- Exporting pictures: the whole map in a chosen projection, or just a selected area, each in a chosen style ---------- */
 var PROJ=[[0,"Equirectangular",4096,2048],[1,"Mercator",3072,3072],[2,"Mollweide",4096,2048],[3,"Equal Earth",4096,1994],[4,"Two hemispheres",4096,2048],[5,"North and south polar",4096,2048]];
