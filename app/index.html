@@ -524,6 +524,7 @@ var FHEAD = [
 "uint pcg(uint v){v=v*747796405u+2891336453u;uint w=((v>>((v>>28u)+4u))^v)*277803737u;return (w>>22u)^w;}",
 "vec3 hv(vec3 p){ivec3 i=ivec3(p);uint n=pcg(uint(i.x)+pcg(uint(i.y)+pcg(uint(i.z))));return vec3(float(n&1023u),float((n>>10u)&1023u),float((n>>20u)&1023u))/1023.;}",
 "vec3 rotA(vec3 v,vec3 k,float a){float c=cos(a),s=sin(a);return v*c+cross(k,v)*s+k*dot(k,v)*(1.-c);}",
+"#ifdef CLOUDS",
 "float fl2(vec3 a,vec3 b,float wa){return fbm(a)*wa+fbm(b)*(1.-wa);}",   /* two copies of a pattern, each carried along by the flow and fading in as the other fades out, so it moves for ever without smearing */
 "void swirl(vec3 d,float F,float gain,vec3 lb,float eyeOn,vec2 km,float t,inout vec3 a,inout vec3 b,inout float cr,inout float ey){vec3 i=floor(d*F);",   /* storms are not drawn: scattered low-pressure centres wind the ordinary cloud around themselves, fastest near the middle, so the same cloud is pulled into spiral bands. Each centre slowly strengthens, fades and wanders */
 " for(int z=-1;z<=1;z++)for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){vec3 c=i+vec3(float(x),float(y),float(z)),h=hv(c+91.);float s=abs(h.x*2.-1.)+.2*sin(t*.012+h.y*6.28)-lb.z;if(s<=0.)continue;",
@@ -532,7 +533,7 @@ var FHEAD = [
 "  a=rotA(a,ax,an*km.x);b=rotA(b,ax,an*km.y);cr+=sv*w*w*w;ey=max(ey,eyeOn*smoothstep(.55,.9,sv)*(1.-smoothstep(.03,.075,th)));}}",
 "float hs(vec2 p,uint s){ivec2 i=ivec2(p);return float(pcg(uint(i.x)+pcg(uint(i.y)+pcg(s))))*(1./4294967296.);}",   /* whole-number scrambler for the stars: the sine-based one leaves rows and grids on some graphics cards */
 "#ifdef HORIZON",
-"#define FN (.6*(fl2(dA*61.+vec3(3.1),dB*61.+vec3(3.1),wa)-.47)+.35*(fbm(d0*230.+vec3(8.3))-.47))",
+"#define FN (uFine>.5?(.6*(fl2(dA*61.+vec3(3.1),dB*61.+vec3(3.1),wa)-.47)+.35*(fbm(d0*230.+vec3(8.3))-.47)):0.)",
 "#else",
 "#define FN 0.",
 "#endif",
@@ -568,6 +569,7 @@ var FHEAD = [
 " float s1=step(1.-dens,hs(c1,1u))*(.12+.88*pow(hs(c1,2u),5.));",
 " float s2=step(1.-(.0007+.0025*band),hs(c2,3u))*(.5+.5*hs(c2,4u));",
 " return c+(s1*.85+s2)*mix(vec3(.75,.85,1.),vec3(1.,.9,.78),hs(c2,5u));}",
+"#endif",
 ].join("\n");
 var FRAG = FHEAD+"\nout vec4 o;\n"+[
 "float iceAmt(vec3 d,float T,float cont,float dep){float Te=T-6.*cont+2.5*smoothstep(.02,.3,dep)+3.*(n3(d*3.)-.5);float ic=smoothstep(-1.5,-14.,Te);if(ic<=0.)return 0.;float n=n3(d*38.)*.5+n3(d*95.)*.3+n3(d*230.)*.2;return smoothstep(.98-ic*1.05,1.12-ic*1.05,n);}",   /* sea ice: loose floes at the warm edge, closing up into solid pack towards the cold; it reaches further along cold coasts and over shallow water, and holds back over deep open sea */
@@ -625,7 +627,12 @@ bandFn("landC",LT,LC), bandFn("seaC",ST,SC), rampFn("tempC",TEMP), rampFn("rainC
 "  else if(uView<1.5){c=BC[11]*dk*mix(1.,lit,.55);if(uHi>-.5&&abs(11.-uHi)>.5)c=mix(vec3(dot(c,vec3(.333))),vec3(.15,.16,.21),.72);}",
 "  else if(uView>3.5&&uView<4.5)c="+v3(HAB[0][1])+";}",
 " if(uView<1.5||(uView>5.5&&uView<6.5)){vec2 pt2=tx(uM,uv).rg;float sH=(isLand||uDry>.5)?e:0.,dm=uMist-sH,pm=(pt2.r-.502)*2.2;",   /* mist: cloud filling everything below its level, plus or minus whatever has been painted */
-"  if((uMistOn>.5&&dm>-.008?1.:0.)+pm+uOrb>.002){vec4 A,B;if(uBake>.5){A=tx(uCA,uv);B=tx(uCB,uv);}else clouds(d,uv,uOrb,A,B);",   /* zoomed out, the cloud is read from a picture of the whole sky that is redrawn a few times a second; close up it is worked out on the spot */
+"  if((uMistOn>.5&&dm>-.008?1.:0.)+pm+uOrb>.002){vec4 A,B;",   /* the cloud is read from a picture of the whole sky that is redrawn a few times a second; only exported pictures work it out afresh */
+"#ifdef CLOUDS",
+"   clouds(d,uv,uOrb,A,B);",
+"#else",
+"   A=tx(uCA,uv);B=tx(uCB,uv);",
+"#endif",
 "   float deck=B.r/.7,lvl=uMistOn>.5?smoothstep(0.,.012,dm+min(0.,deck-.5)*.03):0.;float mk=clamp(lvl+pm,0.,1.);",
 "   if(uBand>.5){float bl=floor(clamp(smoothstep(.24,.86,B.a/.7),0.,.999)*4.);vec3 cb=mix(vec3(.60,.65,.79),vec3(.85,.875,.935),bl/3.);",   /* banded: flat tones with clean edges and no shading: four steps of one grey-blue */
 "    if(uT>0.&&uLtg>.5)cb=mix(cb,vec3(1.,.95,.6),step(.25,A.a));",
@@ -651,7 +658,8 @@ bandFn("landC",LT,LC), bandFn("seaC",ST,SC), rampFn("tempC",TEMP), rampFn("rainC
 "  else{col=texelFetch(uSky,ivec2(fc),0).rgb*.0;float hh=max(hc,0.);col+=(vec3(.85,.93,1.)*exp(-hh*520.)+vec3(.22,.42,1.)*exp(-hh*60.)*1.05+vec3(.08,.12,.6)*exp(-hh*26.)*.5)*sunL;}",
 "  col=pow(clamp(col,0.,1.),vec3(.92));o=vec4(col,1.);return;}",
 "#endif",
-" if(uMode>.5){vec2 uv=fc/uRes;float lo=(uv.x-.5)*6.2831853,la=(.5-uv.y)*3.1415927;bool ok=true;",
+" vec3 d,bg=vec3(0.);float rw,fp,r=0.,z=1.;bool isFlat=uMode>.5;",
+" if(isFlat){vec2 uv=fc/uRes;float lo=(uv.x-.5)*6.2831853,la=(.5-uv.y)*3.1415927;bool ok=true;",
 "  if(uProj>.5){vec2 q=vec2(uv.x-.5,.5-uv.y);",
 "   if(uProj<1.5){lo=q.x*6.2831853;la=atan(sinh(q.y*6.2831853));}",                                                   /* Mercator */
 "   else if(uProj<2.5){float th=asin(clamp(q.y*2.,-1.,1.));la=asin(clamp((2.*th+sin(2.*th))/3.1415927,-1.,1.));lo=3.1415927*q.x*2./max(cos(th),1e-4);ok=abs(lo)<=3.1415927;}",   /* Mollweide */
@@ -662,13 +670,13 @@ bandFn("landC",LT,LC), bandFn("seaC",ST,SC), rampFn("tempC",TEMP), rampFn("rainC
 "    if(uProj<4.5){la=asin(clamp(cq.y,-1.,1.));lo=atan(cq.x,sqrt(max(0.,1.-rr*rr)))+sx*1.5707963;}",                    /* two hemispheres */
 "    else{la=-sx*(1.5707963-rr*1.5707963);lo=atan(cq.x,sx<0.?-cq.y:cq.y);}}",                                          /* north and south polar */
 "   lo+=uLon0;if(!ok){o=vec4(0.);return;}}",
-"  vec3 d=vec3(cos(la)*sin(lo),sin(la),cos(la)*cos(lo));o=vec4(shade(d,.012,2048./uRes.x*(uProj>5.5?uSel.z/6.2831853:1.)),1.);return;}",
-" vec2 p=(fc-uRes*.5)/uRad;float r=length(p);p=vec2(p.x*cos(uRoll)-p.y*sin(uRoll),p.x*sin(uRoll)+p.y*cos(uRoll));",   /* zoomed out, the globe leans over by its axial tilt */
-" vec3 bg=texelFetch(uSky,ivec2(fc),0).rgb;",   /* the stars never change, so they are drawn once and kept */
+"  d=vec3(cos(la)*sin(lo),sin(la),cos(la)*cos(lo));rw=.012;fp=2048./uRes.x*(uProj>5.5?uSel.z/6.2831853:1.);}",
+" else{vec2 p=(fc-uRes*.5)/uRad;r=length(p);p=vec2(p.x*cos(uRoll)-p.y*sin(uRoll),p.x*sin(uRoll)+p.y*cos(uRoll));",   /* zoomed out, the globe leans over by its axial tilt */
+" bg=texelFetch(uSky,ivec2(fc),0).rgb;",   /* the stars never change, so they are drawn once and kept */
 " bg+=vec3(.45,.6,.95)*exp(-(r-1.)*11.)*.38*step(1.,r);if(r>1.+2./uRad){o=vec4(bg,1.);return;}",   /* off the globe there is only sky: stop here */
-" float z=sqrt(max(0.,1.-r*r));float cl=cos(uLat),sl=sin(uLat),co=cos(uLon),so=sin(uLon);",
-" float y1=p.y*cl+z*sl,z1=-p.y*sl+z*cl;vec3 d=normalize(vec3(p.x*co+z1*so,y1,-p.x*so+z1*co));",
-" vec3 c=shade(d,1.6/uRad,326./(uRad*max(z,.3)))*mix(.6+.4*z,.84+.16*z,uOrb);c=mix(c,vec3(.6,.72,.95),pow(1.-z,3.)*.4);c=mix(c,vec3(.52,.70,1.),uOrb*(.11+.42*pow(1.-z,2.2)));",   /* from space the air shows: a pale blue veil over land and sea alike, thickest towards the edge */
+" z=sqrt(max(0.,1.-r*r));float cl=cos(uLat),sl=sin(uLat),co=cos(uLon),so=sin(uLon);",
+" float y1=p.y*cl+z*sl,z1=-p.y*sl+z*cl;d=normalize(vec3(p.x*co+z1*so,y1,-p.x*so+z1*co));rw=1.6/uRad;fp=326./(uRad*max(z,.3));}",
+" vec3 c=shade(d,rw,fp);if(isFlat){o=vec4(c,1.);return;}c*=mix(.6+.4*z,.84+.16*z,uOrb);c=mix(c,vec3(.6,.72,.95),pow(1.-z,3.)*.4);c=mix(c,vec3(.52,.70,1.),uOrb*(.11+.42*pow(1.-z,2.2)));",   /* from space the air shows: a pale blue veil over land and sea alike, thickest towards the edge */
 " float aa=smoothstep(1.,1.-2./uRad,r);o=vec4(mix(bg,c,aa),1.);}"
 ].join("\n");
 
@@ -684,9 +692,12 @@ function makeView(canvas){
     if(!gl.getShaderParameter(s,gl.COMPILE_STATUS)) console.error(gl.getShaderInfoLog(s)); return s; }
   var UN = ["uRes","uMode","uLon","uLat","uRad","uSea","uBand","uH","uC","uOv","uR","uView","uRiv","uHi","uClim","uB","uSC","uRed","uDry","uMist","uMistOn","uW","uM","uProj","uLon0","uSel","uSelOn","uT","uLtg","uOrb","uRoll","uBrush","uBrushR","uBrushOn","uCA","uCB","uSky","uN","uBake","uFine","uCam","uCF","uCR","uCU","uSun","uFov"];
   var vs = sh(gl.VERTEX_SHADER,VERT);
-  function prog(src){ var p=gl.createProgram(), u={}; gl.attachShader(p,vs); gl.attachShader(p,sh(gl.FRAGMENT_SHADER,src)); gl.bindAttribLocation(p,0,"a"); gl.linkProgram(p); if(!gl.getProgramParameter(p,gl.LINK_STATUS)) return null;
+  function prog(src,defs){ var p=gl.createProgram(), u={}; src=src.replace("#version 300 es","#version 300 es"+(defs||[]).map(function(d){ return "\n#define "+d; }).join(""));
+    gl.attachShader(p,vs); gl.attachShader(p,sh(gl.FRAGMENT_SHADER,src)); gl.bindAttribLocation(p,0,"a"); gl.linkProgram(p); if(!gl.getProgramParameter(p,gl.LINK_STATUS)) return null;
     UN.forEach(function(n){ u[n]=gl.getUniformLocation(p,n); }); return {p:p,u:u}; }
-  var P0 = prog(FRAG), P1 = prog(FBAKE), P2 = null, U = P0.u;   // P0 draws the globe and the flat map; P1 draws the sky and the cloud pictures they read from
+  var P0 = prog(FRAG), P1 = null, P2 = null, U = P0.u;   // P0 draws the globe and the flat map. P1 draws the sky and the cloud pictures P0 reads; it is built just after the first picture is on screen. P2 works the cloud out afresh for exported pictures; it is built the first time one is asked for
+  setTimeout(function(){ try{ P1=prog(FBAKE,["CLOUDS"]); }catch(e){ P1=null; } if(P1&&typeof render==="function") render(true); },30);
+  function exportProg(){ if(!P2){ try{ P2=prog(FRAG,["CLOUDS","HORIZON"]); }catch(e){ P2=null; } } return P2; }
   function use(P){ gl.useProgram(P.p); U=P.u; }
   use(P0);
   var buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER,buf);
@@ -716,29 +727,34 @@ function makeView(canvas){
     gl.texParameteri(gl.TEXTURE_3D,gl.TEXTURE_WRAP_S,gl.REPEAT); gl.texParameteri(gl.TEXTURE_3D,gl.TEXTURE_WRAP_T,gl.REPEAT); gl.texParameteri(gl.TEXTURE_3D,gl.TEXTURE_WRAP_R,gl.REPEAT);
     gl.texImage3D(gl.TEXTURE_3D,0,gl.R16F,n,n,n,0,gl.RED,gl.FLOAT,d); })();
   /* the cloud of the whole globe, kept as two flat pictures and redrawn a strip at a time */
-  var BW=1024, BH=512, cA=mk(9); gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,BW,BH,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
-  var cB=mk(10); gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,BW,BH,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
-  var cFbo=gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER,cFbo);
+  var BW=0, BH=0, cA=mk(9), cB=mk(10), cFbo=gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER,cFbo);
   gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,cA,0); gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT1,gl.TEXTURE_2D,cB,0);
   gl.drawBuffers([gl.COLOR_ATTACHMENT0,gl.COLOR_ATTACHMENT1]);
-  var bakeAt=-1e9, strip=0, STRIPS=4;
-  function bakeClouds(){
-    var now=performance.now(), all=now-bakeAt>700, n=S.ltg?2:1, hs=BH/STRIPS; bakeAt=now;
+  var bakeAt=-1e9, strip=0;
+  function bakeClouds(W,v0,v1){   // W: how wide to keep the pictures. v0..v1: the part of them, top to bottom, that is in view
+    if(!P1) return;
+    var all=false, now=performance.now();
+    if(W!==BW){ BW=W; BH=W/2; all=true;
+      gl.activeTexture(gl.TEXTURE9); gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,BW,BH,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
+      gl.activeTexture(gl.TEXTURE10); gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,BW,BH,0,gl.RGBA,gl.UNSIGNED_BYTE,null); }
+    if(now-bakeAt>2500) all=true; bakeAt=now;
     gl.bindFramebuffer(gl.FRAMEBUFFER,cFbo); use(P1); uniforms(2,BW,BH,1);
-    if(!all){ gl.enable(gl.SCISSOR_TEST); gl.scissor(0,strip*hs,BW,hs*n); strip=(strip+n)%STRIPS; }
+    if(!all){   // only the rows in view, and of those one slice each time, so the cost of a frame stays small
+      var r0=Math.max(0,Math.floor(v0*BH)-2), r1=Math.min(BH,Math.ceil(v1*BH)+2), k=Math.max(1,Math.ceil((r1-r0)/BH*6)); if(S.ltg) k=Math.ceil(k/3);
+      var hs=Math.ceil((r1-r0)/k); strip=(strip+1)%k; gl.enable(gl.SCISSOR_TEST); gl.scissor(0,r0+strip*hs,BW,hs); }
     gl.drawArrays(gl.TRIANGLE_STRIP,0,4); gl.disable(gl.SCISSOR_TEST);
   }
   /* the stars, drawn once for each size of window */
   var sTex=mk(11), sFbo=gl.createFramebuffer(), sW=0, sH=0;
   gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);
   function bakeSky(w,hh){
-    if(w===sW&&hh===sH) return; sW=w; sH=hh;
+    if(!P1||(w===sW&&hh===sH)) return; sW=w; sH=hh;
     gl.activeTexture(gl.TEXTURE11); gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,w,hh,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
     gl.bindFramebuffer(gl.FRAMEBUFFER,sFbo); gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,sTex,0);
     use(P1); uniforms(3,w,hh,1); gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
   }
   function uniforms(mode,rw,rh,rad){
-    gl.uniform1i(U.uCA,9); gl.uniform1i(U.uCB,10); gl.uniform1i(U.uSky,11); gl.uniform1i(U.uN,12); gl.uniform1f(U.uBake,0);
+    gl.uniform1i(U.uCA,9); gl.uniform1i(U.uCB,10); gl.uniform1i(U.uSky,11); gl.uniform1i(U.uN,12);
     gl.uniform1i(U.uC,1); gl.uniform1i(U.uOv,3); gl.uniform1i(U.uR,4); gl.uniform1i(U.uB,6); gl.uniform1f(U.uView,VIEWN[S.view]); gl.uniform1f(U.uRiv,S.riv&&hasRivers?1:0); gl.uniform1f(U.uHi,S.view==="biome"?S.hi:-1); gl.uniform1f(U.uClim,clim?1:0);
     gl.viewport(0,0,rw,rh); gl.uniform2f(U.uRes,rw,rh); gl.uniform1f(U.uMode,mode);
     gl.uniform1f(U.uLon,view.lon*RAD); gl.uniform1f(U.uLat,view.lat*RAD); gl.uniform1f(U.uRad,rad);
@@ -764,9 +780,11 @@ function makeView(canvas){
     drawGlobe:function(radCss){
       var dpr = Math.min(window.devicePixelRatio||1, 2), w = Math.max(2,Math.round(canvas.clientWidth*dpr)), hh = Math.max(2,Math.round(canvas.clientHeight*dpr));
       if(canvas.width!==w||canvas.height!==hh){ canvas.width=w; canvas.height=hh; }
-      var baked = cloudF()>0 && (S.view==="elev"||S.view==="biome"||S.view==="sat");
-      bakeSky(w,hh); if(baked) bakeClouds();
-      gl.bindFramebuffer(gl.FRAMEBUFFER,null); use(P0); uniforms(0,w,hh,(radCss||1)*dpr); gl.uniform1f(U.uBake,baked?1:0); gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
+      bakeSky(w,hh);
+      if((S.view==="elev"||S.view==="biome"||S.view==="sat")&&(cloudF()>0||S.mistAt!=null||mistAny)){   // cloud or mist is on screen: keep its picture fresh
+        var a=Math.asin(Math.min(1,Math.hypot(w,hh)/2/Math.max(1,(radCss||1)*dpr)))/Math.PI, out=view.zoom<0.99||a>0.45;
+        bakeClouds(out&&view.zoom<0.99?1024:2048, out?0:0.5-view.lat/180-a, out?1:0.5-view.lat/180+a); }
+      gl.bindFramebuffer(gl.FRAMEBUFFER,null); use(P0); uniforms(0,w,hh,(radCss||1)*dpr); gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
     },
     flatPixels:function(w,hh,proj,lon0){   // the flat map at any size and in any projection, for exporting
       if(w>gl.getParameter(gl.MAX_TEXTURE_SIZE)) return null;
@@ -775,7 +793,7 @@ function makeView(canvas){
       gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,w,hh,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
       gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);
       gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,ftex,0); fw=0; fh=0;
-      var px=new Uint8ClampedArray(w*hh*4); use(P0); uniforms(1,w,hh,1); gl.uniform1f(U.uProj,proj||0); gl.uniform1f(U.uLon0,(lon0||0)*RAD); gl.clearColor(0,0,0,0); gl.clear(gl.COLOR_BUFFER_BIT); gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
+      var px=new Uint8ClampedArray(w*hh*4), PX=((S.mistAt!=null||mistAny)&&exportProg())||P0; use(PX); uniforms(1,w,hh,1); gl.uniform1f(U.uProj,proj||0); gl.uniform1f(U.uLon0,(lon0||0)*RAD); gl.clearColor(0,0,0,0); gl.clear(gl.COLOR_BUFFER_BIT); gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
       gl.readPixels(0,0,w,hh,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array(px.buffer)); gl.bindFramebuffer(gl.FRAMEBUFFER,null); return px;
     },
     horizonPixels:function(w,hh,o){   // a picture from low orbit above the middle of the globe's view, looking towards the planet's edge
@@ -795,7 +813,7 @@ function makeView(canvas){
       gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,w,hh,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
       gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);
       gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,ftex,0); fw=0; fh=0;
-      if(!P2){ try{ P2=prog(FRAG.replace("#version 300 es","#version 300 es\n#define HORIZON")); }catch(e){ P2=null; } } if(!P2) return null;
+      if(!exportProg()) return null;
       var px=new Uint8ClampedArray(w*hh*4); use(P2); uniforms(4,w,hh,1);
       gl.uniform1f(U.uOrb,1); gl.uniform1f(U.uFine,o.fine==null?1:o.fine); gl.uniform1f(U.uFov,fov); gl.uniform3fv(U.uCam,cam); gl.uniform3fv(U.uCF,F); gl.uniform3fv(U.uCR,R2); gl.uniform3fv(U.uCU,U2); gl.uniform3fv(U.uSun,sun);
       gl.drawArrays(gl.TRIANGLE_STRIP,0,4); gl.readPixels(0,0,w,hh,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array(px.buffer)); gl.uniform1f(U.uFine,0); gl.bindFramebuffer(gl.FRAMEBUFFER,null); return px;
