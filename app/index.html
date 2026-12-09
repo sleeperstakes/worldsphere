@@ -724,12 +724,15 @@ bandFn("landC",LT,LC), bandFn("seaC",ST,SC), rampFn("tempC",TEMP), rampFn("rainC
 "  float Ts=k.r-65.*max(e,0.);int sid=biomeId(Ts,k.g,k.b);float so=tx(uB,uv).r*255.;if(so>.5)sid=int(so+.5)-1;",
 "  if(uBand>.5){if(isLand){float lv=landLv(e,fw);c=uSC[sid]*(.86+.055*lv);c=mix(c,landC(e,fw),smoothstep(2.6,5.5,lv)*.8)*mix(1.,lit,.3);}",
 "   else c=mix(seaC(-e,fw),uSC[0],step(.5,iceAmt(d,k.r,k.a,-e)));}",
-"  else if(isLand){float wd=sid==7?2.:0.;c=uSC[sid]*2.;",   /* realistic: neighbouring biomes melt into each other, deserts vary from sand to red rock, bare rock and snow on high ground */
-"   if(so<.5){int j;j=biomeId(Ts+1.5,k.g,k.b*1.15);c+=uSC[j];wd+=j==7?1.:0.;j=biomeId(Ts-1.5,k.g,k.b*.87);c+=uSC[j];wd+=j==7?1.:0.;j=biomeId(Ts+1.5,k.g,k.b*.87);c+=uSC[j];wd+=j==7?1.:0.;j=biomeId(Ts-1.5,k.g,k.b*1.15);c+=uSC[j];wd+=j==7?1.:0.;c/=6.;wd/=6.;}else{c*=.5;wd*=.5;}",
-"   float nz=n3(d*7.)*.6+n3(d*19.)*.4,ng=n3(d*90.);",
-"   c=mix(c,c*vec3(1.,.72,.55)+vec3(.02,0.,0.),uRed*wd*smoothstep(.45,.75,nz));c*=.93+.14*ng;",
-"   if(so<.5){c=mix(c,vec3(.44,.40,.36),smoothstep(.2,.42,e)*.65);c=mix(c,uSC[0],1.-smoothstep(-2.,5.,Ts+k.g));}",
-"   c*=mix(1.,lit,.9);}",
+"  else if(isLand){float Tj=Ts+(n3(d*60.)-.5)*2.6+(n3(d*210.)-.5)*1.4,Pj=k.b*(1.+(n3(d*45.+vec3(3.))-.5)*.26+(n3(d*170.)-.5)*.14);int nid=biomeId(Tj,k.g,Pj),j;float wd=nid==7?2.:0.;vec3 cn=uSC[nid]*2.;",   /* realistic: neighbouring biomes melt into each other, deserts vary a little from pale sand to warmer rock, bare rock and snow on high ground */
+"   j=biomeId(Tj+1.5,k.g,Pj*1.15);cn+=uSC[j];wd+=j==7?1.:0.;j=biomeId(Tj-1.5,k.g,Pj*.87);cn+=uSC[j];wd+=j==7?1.:0.;j=biomeId(Tj+1.5,k.g,Pj*.87);cn+=uSC[j];wd+=j==7?1.:0.;j=biomeId(Tj-1.5,k.g,Pj*1.15);cn+=uSC[j];wd+=j==7?1.:0.;cn/=6.;wd/=6.;",
+"   vec2 tp=(uv*vec2(2048.,1024.)+(vec2(n3(d*130.),n3(d*130.+vec3(7.)))-.5)*4.+(vec2(n3(d*48.+vec3(2.)),n3(d*48.+vec3(9.)))-.5)*5.)/3.-.5,tf=fract(tp);ivec2 ti=ivec2(floor(tp))*3+1;tf=tf*tf*(3.-2.*tf);float pa=0.;c=vec3(0.);",   /* painted biomes: read from the four nearest painted cells along a slightly wandering line and blended, so their edges are soft and irregular instead of square */
+"   for(int q=0;q<4;q++){ivec2 tq=ivec2((ti.x+(q&1)*3+2048)%2048,clamp(ti.y+(q>>1)*3,0,1023));float w=((q&1)==1?tf.x:1.-tf.x)*((q>>1)==1?tf.y:1.-tf.y),pid=texelFetch(uB,tq,0).r*255.;",
+"    if(pid>.5){int pi=int(pid+.5)-1;c+=w*uSC[pi];pa+=w;wd+=w*((pi==7?1.:0.)-wd);}else c+=w*cn;}",
+"   float nz=n3(d*7.)*.6+n3(d*19.)*.4,ng=n3(d*90.),nm=n3(d*33.+vec3(4.));",
+"   c=mix(c,c*vec3(1.,.90,.80),uRed*wd*smoothstep(.45,.75,nz));c*=(.93+.14*ng)*mix(.94,1.05,nz);c=mix(c,c*vec3(1.05,1.,.90),.5*smoothstep(.45,.8,nm));",
+"   c=mix(c,vec3(.46,.43,.39),(1.-pa)*smoothstep(.2,.42,e)*.65);c=mix(c,uSC[0],(1.-pa)*(1.-smoothstep(-2.,5.,Ts+k.g)));",
+"   c*=mix(1.,lit,.75);}",
 "  else{float dp=-e;c=mix(vec3(.035,.15,.40),vec3(.07,.25,.54),exp(-dp*9.));c=mix(c,vec3(.16,.47,.62),exp(-dp*140.)*.75);float ia=iceAmt(d,k.r,k.a,-e);if(ia>0.){vec3 ic=uSC[0]*mix(vec3(.87,.92,.97),vec3(1.),fbm(d*12.));c=mix(c,ic,ia*.96);}}}",
 " else if(uView<.5){c=isLand?landC(e,fw):seaC(-e,fw);if(uBand<.5)c*=isLand?lit:mix(1.,lit,.35);}",
 " else{vec4 k=tx(uC,uv);float T=k.r-65.*max(e,0.);",
@@ -744,7 +747,7 @@ bandFn("landC",LT,LC), bandFn("seaC",ST,SC), rampFn("tempC",TEMP), rampFn("rainC
 "   else c=vec3(.2,.3,.46);}",
 "  else{c=isLand?vec3(.5,.54,.47)*lit:vec3(.19,.29,.45);vec4 ov=tx(uOv,uv);c=mix(c,ov.rgb,ov.a);}}",
 " if(uView>6.5)c=isLand?vec3(1.):vec3(.89,.93,.97);",   /* outline map: blank land and sea, with the coast and rivers drawn on by the lines below */
-" if(uRiv>.5&&isLand&&(uView<1.5||uView>5.5)){c=mix(c,vec3(.2,.42,.8),smoothstep(.1,.6,tx(uR,uv).r)*.9);}",
+" if(uRiv>.5&&isLand&&(uView<1.5||uView>5.5)){c=mix(c,(uView>5.5&&uView<6.5&&uBand<.5)?vec3(.10,.24,.40):vec3(.2,.42,.8),smoothstep(.1,.6,tx(uR,uv).r)*.9);}",
 " if(uDry>.5&&!isLand&&uView<6.5){float dk=1.-.4*smoothstep(0.,.6,-e);",
 "  if(uView>5.5)c=uSC[11]*dk*(.93+.14*n3(d*90.))*mix(1.,lit,.85);",
 "  else if(uView<.5)c=vec3(.52,.49,.46)*dk*mix(1.,lit,.85);",
@@ -762,7 +765,7 @@ bandFn("landC",LT,LC), bandFn("seaC",ST,SC), rampFn("tempC",TEMP), rampFn("rainC
 "    float ca=max(smoothstep(.46,.54,mk),uOrb*.92*step(.5,B.b));c=mix(c,cb,ca);c=mix(c,uLtgC,step(.25,A.a));}",
 "   else{gCov=max(mk*mix(.5,1.,B.g),uOrb*B.b);c=mix(c,A.rgb,gCov);c=mix(c,uLtgC,A.a*.9*(1.-gCov));}}}",   /* a flash shows through the cloud's own colour where there is cloud, and on the bare ground where there is none */
 " float mn=min(min(hE,hW),min(hN,hS))-uSea,mx=max(max(hE,hW),max(hN,hS))-uSea;",
-" if(mn<0.&&mx>=0.)c=mix(c,vec3(.08,.13,.25),.8*(1.-.85*uOrb)*(1.-uFine));",   /* the drawn coastline fades away as you pull back to the view from space */
+" if(mn<0.&&mx>=0.)c=mix(c,vec3(.08,.13,.25),.8*(1.-.85*uOrb)*(1.-uFine)*((uView>5.5&&uView<6.5&&uBand<.5)?.22:1.));",   /* the drawn coastline fades away as you pull back to the view from space */
 " if(uBrushOn>.5){float ang=acos(clamp(dot(d,uBrush),-1.,1.));float k2=1.-smoothstep(ringW*.5,ringW*1.5,abs(ang-uBrushR));",
 "  c=mix(c,vec3(1.,.86,.45),k2*.95);c=mix(c,vec3(1.),(1.-smoothstep(ringW,ringW*2.5,ang))*.9);}",
 " if(uSelOn>.5){float slo=atan(d.x,d.z),sla=asin(clamp(d.y,-1.,1.)),dl=mod(slo-uSel.x+6.2831853,6.2831853);",   /* the selected area: everything outside it is dimmed, with a gold edge */
@@ -2066,7 +2069,7 @@ $("infoPin").addEventListener("click",function(){ if(!infoLL) return; var ll=inf
 window.addEventListener("keydown",function(ev){ if(ev.key==="Escape"){ if(pinMode) setPinMode(""); else if(infoLL){ hideInfo(); } } });
 
 /* ---------- Satellite colours: a stylised and a realistic palette, both open to re-colouring ---------- */
-var REAL=[[.93,.95,.97],[.52,.50,.42],[.14,.24,.17],[.20,.33,.16],[.11,.27,.15],[.50,.52,.30],[.62,.56,.46],[.80,.67,.46],[.52,.48,.26],[.24,.37,.15],[.08,.24,.10],[.36,.34,.36]];
+var REAL=[[.93,.95,.97],[.52,.50,.42],[.20,.29,.21],[.26,.37,.20],[.18,.32,.19],[.50,.52,.31],[.64,.59,.50],[.77,.70,.56],[.55,.52,.32],[.30,.40,.20],[.15,.31,.15],[.36,.34,.36]];
 var GROUPS=[["forest","Forests",[2,3,4,9,10]],["grass","Grass and savanna",[5,8]],["desert","Deserts",[6,7]],["cold","Ice and tundra",[0,1]],["waste","Wasteland",[11]]];
 var satCache=null;
 function hex2rgb(s){ return [parseInt(s.slice(1,3),16)/255,parseInt(s.slice(3,5),16)/255,parseInt(s.slice(5,7),16)/255]; }

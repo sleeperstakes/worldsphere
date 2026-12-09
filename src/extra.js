@@ -251,7 +251,7 @@ $("infoPin").addEventListener("click",function(){ if(!infoLL) return; var ll=inf
 window.addEventListener("keydown",function(ev){ if(ev.key==="Escape"){ if(pinMode) setPinMode(""); else if(infoLL){ hideInfo(); } } });
 
 /* ---------- Satellite colours: a stylised and a realistic palette, both open to re-colouring ---------- */
-var REAL=[[.93,.95,.97],[.52,.50,.42],[.14,.24,.17],[.20,.33,.16],[.11,.27,.15],[.50,.52,.30],[.62,.56,.46],[.80,.67,.46],[.52,.48,.26],[.24,.37,.15],[.08,.24,.10],[.36,.34,.36]];
+var REAL=[[.93,.95,.97],[.52,.50,.42],[.20,.29,.21],[.26,.37,.20],[.18,.32,.19],[.50,.52,.31],[.64,.59,.50],[.77,.70,.56],[.55,.52,.32],[.30,.40,.20],[.15,.31,.15],[.36,.34,.36]];
 var GROUPS=[["forest","Forests",[2,3,4,9,10]],["grass","Grass and savanna",[5,8]],["desert","Deserts",[6,7]],["cold","Ice and tundra",[0,1]],["waste","Wasteland",[11]]];
 var satCache=null;
 function hex2rgb(s){ return [parseInt(s.slice(1,3),16)/255,parseInt(s.slice(3,5),16)/255,parseInt(s.slice(5,7),16)/255]; }
