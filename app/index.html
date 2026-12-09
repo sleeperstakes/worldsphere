@@ -133,6 +133,14 @@ button.danger:hover{border-color:#e07a6a;color:#f0a79b}
 .side{border-left:1px solid var(--line);background:var(--panel);overflow-y:auto;min-height:0;display:flex;flex-direction:column;gap:14px;padding:14px 16px 22px}
 .side h2{font-family:var(--display);font-weight:400;font-size:17px;margin:4px 0 0;letter-spacing:.03em;border-top:1px solid var(--line);padding-top:12px}
 .side h2.first{border-top:0;padding-top:0}
+.tabs{position:sticky;top:-14px;z-index:5;display:flex;gap:2px;margin:0 -16px;padding:8px 12px 0;background:var(--panel);border-bottom:1px solid var(--line)}
+.tabs button{flex:1;min-width:0;border:0;border-bottom:2px solid transparent;border-radius:6px 6px 0 0;background:none;color:var(--muted);padding:8px 4px 9px;font:inherit;font-size:13px;font-weight:500;cursor:pointer;white-space:nowrap}
+.tabs button:hover{color:var(--text);background:rgba(255,255,255,.04)}
+.tabs button[aria-selected="true"]{color:var(--text);border-bottom-color:#e9b949}
+.tabp{display:flex;flex-direction:column;gap:14px}
+.tabp[hidden]{display:none}
+.tabp h2{border-top:0;padding-top:0;margin-top:2px}
+.tabp+.tabp:not([hidden]){border-top:1px solid var(--line);padding-top:14px}
 .flat-wrap{position:relative;aspect-ratio:2/1;border:1px solid var(--line);border-radius:6px;overflow:hidden;background:#000;flex:none}
 .row{display:flex;align-items:center;gap:10px}
 .row label{flex:none;color:var(--muted);width:104px}
@@ -210,9 +218,6 @@ select{background:var(--raised);border:1px solid var(--line);border-radius:6px;p
       <button class="m-rain" id="rReset" data-rtool="reset" aria-pressed="false">Rub out</button>
       <button class="m-unk" id="uHide" data-utool="hide" aria-pressed="true" title="Marks this part of the world as unknown: it is blanked out on a published page">Hide</button>
       <button class="m-unk" id="uShow" data-utool="show" aria-pressed="false">Reveal</button>
-      <label class="m-unk" for="uStyle">Shown as</label>
-      <select class="m-unk" id="uStyle"><option value="0">Old map</option><option value="1">Fog</option><option value="2">Dark</option></select>
-      <label class="m-unk chk"><input id="uPrev" type="checkbox"> Preview as published</label>
       <button class="m-mist" id="mAdd" data-mtool="add" aria-pressed="true">Add mist</button>
       <button class="m-mist" id="mRemove" data-mtool="remove" aria-pressed="false">Remove</button>
       <button class="m-mist" id="mStorm" data-mtool="storm" aria-pressed="false">Stormier</button>
@@ -329,6 +334,14 @@ select{background:var(--raised);border:1px solid var(--line);border-radius:6px;p
     <div class="row"><label for="vault">Obsidian vault</label><input id="vault" type="text" style="flex:1;min-width:0;background:var(--raised);border:1px solid var(--line);border-radius:5px;padding:5px 8px"></div>
     <div class="btns" id="vaultRow"><button id="vaultLink" title="Choose your vault's folder. Each pin's description is then filled from the note it names, and kept up to date">Sync descriptions from vault</button><input id="vaultPick" type="file" webkitdirectory multiple hidden></div>
     <p class="small" id="vaultNote" hidden></p>
+
+    <h2>Unknown areas</h2>
+    <div class="box" id="unkBox">
+      <div class="row"><label for="uStyle">Shown as</label><select id="uStyle"><option value="3">Striped</option><option value="1">Fog</option><option value="0">Old map</option><option value="2">Dark</option></select></div>
+      <div class="row" id="uTextRow"><label for="uText">Label</label><input id="uText" type="text" maxlength="40" style="flex:1;min-width:0;background:var(--raised);border:1px solid var(--line);border-radius:5px;padding:5px 8px"></div>
+      <label class="chk"><input id="uPrev" type="checkbox"> Preview as published</label>
+      <div class="btns"><button id="uPaint">Paint unknown areas</button><button id="uClear" class="danger">Reveal everything</button></div>
+    </div>
 
     <h2>File</h2>
     <div class="btns">
@@ -533,16 +546,16 @@ function makeWorld(o){
 
 
 /* ---------- State ---------- */
-var S = { view:"elev", pmode:"terrain", pbio:8, prain:"wet", pmist:"add", pins:[], vault:"Erda", pal:{custom:{},hue:{}}, dry:false, mistAt:null, ltg:false, simd:false, hi:-1, riv:false, ero:{it:8}, clim:{tilt:23.5, warm:0}, sea:0, band:true, gen:{seed:7, plates:14, land:30, cluster:50, mount:50, rough:60}, brush:{tool:"raise", size:5, str:40, jag:0} };
+var S = { view:"elev", pmode:"terrain", pbio:8, prain:"wet", pmist:"add", pins:[], vault:"Erda", unkStyle:3, unkText:"UNKNOWN", pal:{custom:{},hue:{}}, dry:false, mistAt:null, ltg:false, simd:false, hi:-1, riv:false, ero:{it:8}, clim:{tilt:23.5, warm:0}, sea:0, band:true, gen:{seed:7, plates:14, land:30, cluster:50, mount:50, rough:60}, brush:{tool:"raise", size:5, str:40, jag:0} };
 var h = new Float32Array(N).fill(-0.3);
 var view = { lon:0, lat:15, zoom:1 }, dragPaint = false, hover = null, generating = false;
 var toastT=0;
 function say(t){ var s=$("status"), el=$("toast"); s.hidden=false; s.textContent=t||""; if(!t){ el.classList.remove("on"); return; } el.textContent=t; el.classList.add("on"); clearTimeout(toastT); toastT=setTimeout(function(){ el.classList.remove("on"); },Math.max(1300,Math.min(4000,t.length*55))); }
 function loadSettings(){ try{ var d=JSON.parse(localStorage.getItem(KEY)||"null"); if(d){ if(typeof d.sea==="number") S.sea=d.sea; if(typeof d.band==="boolean") S.band=d.band;
   var k; if(d.gen) for(k in S.gen) if(typeof d.gen[k]==="number") S.gen[k]=d.gen[k]; if(d.brush) for(k in S.brush) if(d.brush[k]!==undefined) S.brush[k]=d.brush[k];
-  if(d.pal&&d.pal.custom&&d.pal.hue) S.pal=d.pal; S.dry=!!d.dry; S.mistAt=typeof d.mistAt==="number"?d.mistAt:(d.mist>0?Math.round((+d.sea||0)*METRES+d.mist):null); S.simd=!!d.simd; S.ltg=!!d.ltg; if(d.riv) S.riv=true; if(Array.isArray(d.pins)) S.pins=d.pins; if(typeof d.vault==="string") S.vault=d.vault; if(typeof d.title==="string") S.title=d.title; if(typeof d.unkStyle==="number") S.unkStyle=d.unkStyle;
+  if(d.pal&&d.pal.custom&&d.pal.hue) S.pal=d.pal; S.dry=!!d.dry; S.mistAt=typeof d.mistAt==="number"?d.mistAt:(d.mist>0?Math.round((+d.sea||0)*METRES+d.mist):null); S.simd=!!d.simd; S.ltg=!!d.ltg; if(d.riv) S.riv=true; if(Array.isArray(d.pins)) S.pins=d.pins; if(typeof d.vault==="string") S.vault=d.vault; if(typeof d.title==="string") S.title=d.title; if(typeof d.unkStyle==="number") S.unkStyle=d.unkStyle; if(typeof d.unkText==="string") S.unkText=d.unkText;
   if(d.ero&&typeof d.ero.it==="number") S.ero.it=d.ero.it; if(d.clim) for(k in S.clim) if(typeof d.clim[k]==="number") S.clim[k]=d.clim[k]; } }catch(e){} }
-function saveSettings(){ try{ localStorage.setItem(KEY,JSON.stringify({sea:S.sea,band:S.band,gen:S.gen,brush:S.brush,ero:S.ero,clim:S.clim,pins:S.pins,vault:S.vault,pal:S.pal,dry:S.dry,mistAt:S.mistAt,ltg:S.ltg,simd:S.simd,riv:S.riv,title:S.title||"",unkStyle:S.unkStyle||0})); }catch(e){} }
+function saveSettings(){ try{ localStorage.setItem(KEY,JSON.stringify({sea:S.sea,band:S.band,gen:S.gen,brush:S.brush,ero:S.ero,clim:S.clim,pins:S.pins,vault:S.vault,pal:S.pal,dry:S.dry,mistAt:S.mistAt,ltg:S.ltg,simd:S.simd,riv:S.riv,title:S.title||"",unkStyle:S.unkStyle,unkText:S.unkText})); }catch(e){} }
 
 var sinLat=new Float32Array(TH), cosLat=new Float32Array(TH), sinLon=new Float32Array(TW), cosLon=new Float32Array(TW);
 (function(){ var i,a;
@@ -574,7 +587,7 @@ var FHEAD = [
 "#version 300 es",
 "precision highp float;",
 "uniform vec4 uSel;uniform vec2 uRes;uniform float uOrb,uRoll,uLtg,uT,uSelOn,uProj,uLon0,uMistOn,uDry,uMist,uRed,uMode,uLon,uLat,uRad,uSea,uBand,uBrushR,uBrushOn,uView,uRiv,uHi,uClim;uniform vec3 uBrush;",
-"uniform sampler2D uH;uniform sampler2D uC;uniform sampler2D uOv;uniform sampler2D uR;uniform sampler2D uB;uniform sampler2D uW;uniform sampler2D uM;uniform vec3 uSC["+BIO.length+"];uniform sampler2D uCA;uniform sampler2D uCB;uniform sampler2D uSky;uniform highp sampler3D uN;uniform float uBake;uniform sampler2D uUnk;uniform float uUnkM;uniform float uUnkS;uniform float uFine;uniform vec3 uCam;uniform vec3 uCF;uniform vec3 uCR;uniform vec3 uCU;uniform vec3 uSun;uniform float uFov;float gCov=0.;",
+"uniform sampler2D uH;uniform sampler2D uC;uniform sampler2D uOv;uniform sampler2D uR;uniform sampler2D uB;uniform sampler2D uW;uniform sampler2D uM;uniform vec3 uSC["+BIO.length+"];uniform sampler2D uCA;uniform sampler2D uCB;uniform sampler2D uSky;uniform highp sampler3D uN;uniform float uBake;uniform sampler2D uUnk;uniform float uUnkM;uniform float uUnkS;uniform float uUnkT;uniform sampler2D uUnkTx;uniform float uFine;uniform vec3 uCam;uniform vec3 uCF;uniform vec3 uCR;uniform vec3 uCU;uniform vec3 uSun;uniform float uFov;float gCov=0.;",
 "vec4 tx(sampler2D s,vec2 u){return textureLod(s,u,0.);}",   /* every lookup names its level outright, so the graphics card can skip whole branches of work instead of running them for every pixel */
 "float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}",
 "float h3(vec3 p){return fract(sin(dot(p,vec3(127.1,311.7,74.7)))*43758.5453);}",
@@ -650,6 +663,10 @@ bandFn("landC",LT,LC), bandFn("seaC",ST,SC), rampFn("tempC",TEMP), rampFn("rainC
 " float g=(1.-smoothstep(.003,.015,sl))*(1.-smoothstep(.2,.4,e));",
 " return t*w*(.35+.65*g)*(.8+.2*co)*(1.-.55*smoothstep(20.,25.,T)*smoothstep(1500.,2300.,P));}",
 "float landLv(float e,float fw){return "+LT.map(function(t){ return "clamp((e-"+t.toFixed(3)+")/fw+.5,0.,1.)"; }).join("+")+";}",
+"float unkFc(vec2 fc){if(uMode>3.5||(uMode>.5&&uProj>.5))return 1.;vec2 u;",   /* how unknown the world is under a given spot on the screen, so a whole word can be shown or left out together */
+" if(uMode>.5){u=fc/uRes;if(u.x<0.||u.x>1.||u.y<0.||u.y>1.)return 0.;u.x=fract(u.x+uLon0/6.2831853);return tx(uUnk,u).r;}",
+" vec2 p=(fc-uRes*.5)/uRad;float r2=dot(p,p);if(r2>.97)return 0.;p=vec2(p.x*cos(uRoll)-p.y*sin(uRoll),p.x*sin(uRoll)+p.y*cos(uRoll));float z=sqrt(1.-r2),cl=cos(uLat),sl=sin(uLat),co=cos(uLon),so=sin(uLon);",
+" float y1=p.y*cl+z*sl,z1=-p.y*sl+z*cl;vec3 d=normalize(vec3(p.x*co+z1*so,y1,-p.x*so+z1*co));return tx(uUnk,vec2(atan(d.x,d.z)/6.2831853+.5,.5-asin(clamp(d.y,-1.,1.))/3.1415927)).r;}",
 "vec3 shade(vec3 d,float ringW,float fp){",
 " vec2 uv=vec2(atan(d.x,d.z)/6.2831853+.5,.5-asin(clamp(d.y,-1.,1.))/3.1415927);",
 " float cl=max(.08,sqrt(1.-d.y*d.y));float s=max(1.,fp);float du=s/(2048.*cl),dv=s/1024.;",
@@ -713,6 +730,9 @@ bandFn("landC",LT,LC), bandFn("seaC",ST,SC), rampFn("tempC",TEMP), rampFn("rainC
 "    a=smoothstep(.48,.52,uk);c=mix(c,un,a);c=mix(c,vec3(.23,.16,.09),.85*smoothstep(.455,.495,uk)*(1.-smoothstep(.505,.545,uk)));}",
 "   else if(uUnkS<1.5){float fb=n3(d*5.+vec3(2.))*.5+n3(d*12.+vec3(7.))*.3+n3(d*27.)*.2;",   /* fog: a pale bank of cloud that thins out at its edge */
 "    un=mix(vec3(.58,.63,.73),vec3(.94,.96,.99),smoothstep(.25,.8,fb));a=smoothstep(.30,.72,uk+(fb-.5)*.3);c=mix(c,un,a);}",
+"   else if(uUnkS>2.5){vec2 fq=gl_FragCoord.xy/uUnkT,tq=vec2(fq.x/176.,fq.y/66.);float rw2=floor(tq.y);tq.x+=.5*mod(rw2,2.);float tv=fract(tq.y);if(uMode<.5||uMode>3.5)tv=1.-tv;",   /* striped: dark grey bands that fade softly into the world, with a word written across them */
+"    un=mix(vec3(.165,.175,.205),vec3(.235,.245,.28),step(.5,fract((fq.x+fq.y)/16.)));vec2 wc=vec2((floor(tq.x)+.5-.5*mod(rw2,2.))*176.,(rw2+.5)*66.)*uUnkT,wo=vec2(70.*uUnkT,0.);float wv=smoothstep(.6,.75,min(unkFc(wc),min(unkFc(wc-wo),unkFc(wc+wo))));un=mix(un,vec3(.66,.68,.74),.8*tx(uUnkTx,vec2(fract(tq.x),tv)).r*wv*smoothstep(.5,.7,uk));",
+"    a=smoothstep(.30,.70,uk);c=mix(c,un,a);}",
 "   else{un=vec3(.055,.06,.095)*(.85+.3*n3(d*30.));a=smoothstep(.36,.64,uk);c=mix(c,un,a);c+=vec3(.20,.25,.45)*.5*smoothstep(.34,.5,uk)*(1.-smoothstep(.5,.66,uk));}}",   /* dark: the land sinks into shadow, with a faint glow along the edge */
 "  else{c=mix(c,vec3(.62,.2,.72),smoothstep(.48,.52,uk)*(.28+.3*step(.5,fract((gl_FragCoord.x+gl_FragCoord.y)/12.))));c=mix(c,vec3(.85,.4,.95),.8*smoothstep(.46,.495,uk)*(1.-smoothstep(.505,.54,uk)));}}",
 " return c;}",
@@ -761,7 +781,7 @@ function makeView(canvas){
   if(!gl) return null;
   function sh(t,src){ var s=gl.createShader(t); gl.shaderSource(s,src); gl.compileShader(s);
     return s; }
-  var UN = ["uRes","uMode","uLon","uLat","uRad","uSea","uBand","uH","uC","uOv","uR","uView","uRiv","uHi","uClim","uB","uSC","uRed","uDry","uMist","uMistOn","uW","uM","uProj","uLon0","uSel","uSelOn","uT","uLtg","uOrb","uRoll","uBrush","uBrushR","uBrushOn","uCA","uCB","uSky","uN","uBake","uUnk","uUnkM","uUnkS","uFine","uCam","uCF","uCR","uCU","uSun","uFov"];
+  var UN = ["uRes","uMode","uLon","uLat","uRad","uSea","uBand","uH","uC","uOv","uR","uView","uRiv","uHi","uClim","uB","uSC","uRed","uDry","uMist","uMistOn","uW","uM","uProj","uLon0","uSel","uSelOn","uT","uLtg","uOrb","uRoll","uBrush","uBrushR","uBrushOn","uCA","uCB","uSky","uN","uBake","uUnk","uUnkM","uUnkS","uUnkT","uUnkTx","uFine","uCam","uCF","uCR","uCU","uSun","uFov"];
   var vs = sh(gl.VERTEX_SHADER,VERT);
   var par = gl.getExtension("KHR_parallel_shader_compile");
   function start(src,defs){ var p=gl.createProgram(); src=src.replace("#version 300 es","#version 300 es"+(defs||[]).map(function(d){ return "\n#define "+d; }).join(""));   // hands the code to the graphics card and returns at once
@@ -797,6 +817,7 @@ function makeView(canvas){
   mk(6); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);
   gl.texImage2D(gl.TEXTURE_2D,0,gl.R8,1,1,0,gl.RED,gl.UNSIGNED_BYTE,new Uint8Array(1));                          // painted biomes
   mk(7); gl.texImage2D(gl.TEXTURE_2D,0,cfmt,1,1,0,gl.RGBA,gl.FLOAT,new Float32Array(4));                          // prevailing wind, for the cloud streaks
+  mk(14); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.REPEAT); gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array(4));   // the word written across unknown areas
   mk(13); gl.pixelStorei(gl.UNPACK_ALIGNMENT,1); gl.texImage2D(gl.TEXTURE_2D,0,gl.R8,1,1,0,gl.RED,gl.UNSIGNED_BYTE,new Uint8Array([0]));   // painted "unknown" areas
   mk(8); gl.texImage2D(gl.TEXTURE_2D,0,gl.RG8,1,1,0,gl.RG,gl.UNSIGNED_BYTE,new Uint8Array([128,128]));          // painted mist and painted storminess: 128 leaves things as they are, more adds, less removes
   /* stored random numbers for the cloud and star patterns */
@@ -832,7 +853,7 @@ function makeView(canvas){
     use(P1); uniforms(3,w,hh,1); gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
   }
   function uniforms(mode,rw,rh,rad){
-    gl.uniform1i(U.uCA,9); gl.uniform1i(U.uCB,10); gl.uniform1i(U.uSky,11); gl.uniform1i(U.uN,12); gl.uniform1i(U.uUnk,13); gl.uniform1f(U.uUnkM,unkAny?((VIEWER||unkPrev)?2:1):0); gl.uniform1f(U.uUnkS,S.unkStyle||0);
+    gl.uniform1i(U.uCA,9); gl.uniform1i(U.uCB,10); gl.uniform1i(U.uSky,11); gl.uniform1i(U.uN,12); gl.uniform1i(U.uUnk,13); gl.uniform1f(U.uUnkM,unkAny?((VIEWER||unkPrev)?2:1):0); gl.uniform1f(U.uUnkS,S.unkStyle==null?3:S.unkStyle); gl.uniform1i(U.uUnkTx,14); gl.uniform1f(U.uUnkT,mode===0?Math.min(window.devicePixelRatio||1,2):mode===1?Math.max(0.35,rw/1400):rh/900);
     gl.uniform1i(U.uC,1); gl.uniform1i(U.uOv,3); gl.uniform1i(U.uR,4); gl.uniform1i(U.uB,6); gl.uniform1f(U.uView,VIEWN[S.view]); gl.uniform1f(U.uRiv,S.riv&&hasRivers?1:0); gl.uniform1f(U.uHi,S.view==="biome"?S.hi:-1); gl.uniform1f(U.uClim,clim?1:0);
     gl.viewport(0,0,rw,rh); gl.uniform2f(U.uRes,rw,rh); gl.uniform1f(U.uMode,mode);
     gl.uniform1f(U.uLon,view.lon*RAD); gl.uniform1f(U.uLat,view.lat*RAD); gl.uniform1f(U.uRad,rad);
@@ -842,6 +863,7 @@ function makeView(canvas){
     if(on) gl.uniform3f(U.uBrush,hover[0],hover[1],hover[2]);
   }
   return {
+    setUnkText:function(cv){ gl.activeTexture(gl.TEXTURE14); gl.pixelStorei(gl.UNPACK_ALIGNMENT,4); gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,cv); },
     setUnk:function(data){ gl.activeTexture(gl.TEXTURE13); gl.pixelStorei(gl.UNPACK_ALIGNMENT,1); gl.texImage2D(gl.TEXTURE_2D,0,gl.R8,MW,MH,0,gl.RED,gl.UNSIGNED_BYTE,data); },
     setMist:function(data){ gl.activeTexture(gl.TEXTURE8); gl.texImage2D(gl.TEXTURE_2D,0,gl.RG8,MW,MH,0,gl.RG,gl.UNSIGNED_BYTE,data); },
     setWind:function(data){ gl.activeTexture(gl.TEXTURE7); gl.texImage2D(gl.TEXTURE_2D,0,cfmt,CW,CH,0,gl.RGBA,gl.FLOAT,data); },
@@ -1014,10 +1036,10 @@ function sampleH(c){ var lat=Math.asin(c[1])/RAD, lon=Math.atan2(c[0],c[2])/RAD;
 function pushUndo(u){ undoStack.push(u); if(undoStack.length>16) undoStack.shift(); undoUi(); }
 /* Settings that change the world itself (sea level, hidden ocean, mist, colours, pins) are remembered as one small record each time one is touched. */
 function setSnap(id){ if(VIEWER) return; var t=performance.now(), last=undoStack[undoStack.length-1]; if(id&&last&&last.set&&last.id===id&&t-last.t<1500){ last.t=t; return; }
-  pushUndo({set:JSON.stringify({sea:S.sea,dry:S.dry,mistAt:S.mistAt,ltg:S.ltg,pal:S.pal,pins:S.pins,vault:S.vault}),id:id,t:t}); }
-function applySet(js){ var o=JSON.parse(js); S.sea=o.sea; S.dry=o.dry; S.mistAt=o.mistAt; S.ltg=o.ltg; S.pal=o.pal; S.pins=o.pins; S.vault=o.vault;
+  pushUndo({set:JSON.stringify({sea:S.sea,dry:S.dry,mistAt:S.mistAt,ltg:S.ltg,pal:S.pal,pins:S.pins,vault:S.vault,unkStyle:S.unkStyle,unkText:S.unkText}),id:id,t:t}); }
+function applySet(js){ var o=JSON.parse(js); S.sea=o.sea; S.dry=o.dry; S.mistAt=o.mistAt; S.ltg=o.ltg; S.pal=o.pal; S.pins=o.pins; S.vault=o.vault; if(o.unkStyle!=null){ S.unkStyle=o.unkStyle; S.unkText=o.unkText; syncUnk(); }
   syncSea(); syncDry(); satCache=null; syncPal(); pinSel=-1; buildPins(); showPin(); $("vault").value=S.vault; if(clim){ calcShares(); legend(); } saveSettings(); render(true); }
-function capSet(ev){ var id=ev.target&&ev.target.id||""; if(id==="sea"||id==="dry"||id==="mist"||id==="ltg"||id==="vault"||id==="pnName"||id==="pnNote"||id==="pnFile"||id==="pnCol"||id==="pnSize"||id==="pnInfo"||id.indexOf("hue_")===0||id.indexOf("pc_")===0) setSnap(id); }
+function capSet(ev){ var id=ev.target&&ev.target.id||""; if(id==="sea"||id==="dry"||id==="mist"||id==="ltg"||id==="vault"||id==="pnName"||id==="pnNote"||id==="pnFile"||id==="pnCol"||id==="pnSize"||id==="pnInfo"||id==="uStyle"||id==="uText"||id.indexOf("hue_")===0||id.indexOf("pc_")===0) setSnap(id); }
 document.addEventListener("input",capSet,true); document.addEventListener("change",capSet,true);
 document.addEventListener("click",function(ev){ var id=ev.target&&ev.target.id||""; if(id==="palReset"||id==="pnDel"||id.indexOf("pcr_")===0) setSnap(""); },true);
 function restoreLayers(L){ bioOv.set(L.bio); dP.set(L.dp); mistP.set(L.mist); mistPainted(); if(L.unk){ unkP.set(L.unk); unkPainted(); if(gView) gView.setUnk(unkP); } if(gView){ gView.setBio(bioOv); gView.setMist(mistP); } applyRain(); calcShares(); legend(); saveLayersSoon(); }
@@ -1096,7 +1118,7 @@ function encodePng16(plain,pub){   // pub: for a published page: a title, and on
   for(y=0;y<TH;y++){ raw[p++]=1; var pv=0; for(x=0;x<TW;x++){ var v=Math.round((h[y*TW+x]+1)*32767.5); raw[p++]=((v>>8)-(pv>>8))&255; raw[p++]=(v-pv)&255; pv=v; } }   // each height is stored as its step from the one before it, which packs far smaller
   return Promise.all([deflate(raw), !plain&&anySet(bioOv)?deflate(bioOv):null, !plain&&anySet(dP)?deflate(new Uint8Array(dP.buffer.slice(0))):null, !plain&&hasRivers&&rivData?deflate(rivData):null, !plain&&mistPainted()?deflate(mistP):null, !plain&&unkPainted()?deflate(unkP):null]).then(function(z){
     var ih=new Uint8Array(13), dv=new DataView(ih.buffer); dv.setUint32(0,TW); dv.setUint32(4,TH); ih[8]=16; ih[9]=0;
-    var txt="worldsphere\0"+JSON.stringify({v:3,unkStyle:S.unkStyle||0,title:pub?pub.title:(S.title||undefined),sea:S.sea,gen:S.gen,pins:pub?pub.pins:S.pins,vault:pub?"":S.vault,pal:S.pal,clim:S.clim,simd:!!clim,band:S.band,dry:S.dry,mistAt:S.mistAt,ltg:S.ltg,view:S.view}).replace(/[\u0080-\uffff]/g,function(ch){ return "\\u"+("000"+ch.charCodeAt(0).toString(16)).slice(-4); });
+    var txt="worldsphere\0"+JSON.stringify({v:3,unkStyle:S.unkStyle,unkText:S.unkText,title:pub?pub.title:(S.title||undefined),sea:S.sea,gen:S.gen,pins:pub?pub.pins:S.pins,vault:pub?"":S.vault,pal:S.pal,clim:S.clim,simd:!!clim,band:S.band,dry:S.dry,mistAt:S.mistAt,ltg:S.ltg,view:S.view}).replace(/[\u0080-\uffff]/g,function(ch){ return "\\u"+("000"+ch.charCodeAt(0).toString(16)).slice(-4); });
     var tb=new Uint8Array(txt.length); for(var i=0;i<txt.length;i++) tb[i]=txt.charCodeAt(i)&255;
     var parts=[new Uint8Array([137,80,78,71,13,10,26,10]),chunk("IHDR",ih)]; if(!plain) parts.push(chunk("tEXt",tb));
     if(z[1]) parts.push(chunk("wsBo",z[1])); if(z[2]) parts.push(chunk("wsRn",z[2])); if(z[3]) parts.push(chunk("wsRv",z[3])); if(z[4]) parts.push(chunk("wsMs",z[4])); if(z[5]) parts.push(chunk("wsUk",z[5]));   // painted biomes and rainfall: private chunks that other programs ignore
@@ -1203,7 +1225,7 @@ function exportPicture(area){
 var prevT=0;
 function prevSoon(){ clearTimeout(prevT); prevT=setTimeout(drawPrev,450); }
 function drawPrev(){   // a small copy of what Export will save, kept up to date
-  var cv=$("expPrev"); if(!cv||!gView||generating||painting||exporting||cv.getBoundingClientRect().bottom<0||cv.getBoundingClientRect().top>innerHeight) return;
+  var cv=$("expPrev"); if(!cv||!gView||generating||painting||exporting||cv.offsetParent===null||cv.getBoundingClientRect().bottom<0||cv.getBoundingClientRect().top>innerHeight) return;
   var area=!!sel, r; try{ r=buildPicture(area,320,220,true); }catch(e){ r=null; }
   var note=$("expPrevNote");
   if(!r||r.need||!r.px){ note.textContent=r&&r.need?"Simulate the climate to see this view":""; var c0=cv.getContext("2d"); c0.clearRect(0,0,cv.width,cv.height); return; }
@@ -1244,7 +1266,7 @@ function openWorldBlob(f){
       if(m){ if(m.clim&&typeof m.clim.tilt==="number"){ S.clim.tilt=m.clim.tilt; S.clim.warm=+m.clim.warm||0; syncSim(); } if(typeof m.band==="boolean"){ S.band=m.band; syncBand(); } S.dry=!!m.dry; S.ltg=!!m.ltg; S.mistAt=typeof m.mistAt==="number"?m.mistAt:(m.mist>0?Math.round((+m.sea||0)*METRES+m.mist):null); syncDry(); }
       setRiversFrom(r.riv&&r.riv.length===N?new Uint8Array(r.riv):null);
       mistP.fill(128); setMistBytes(r.mist); if(gView) gView.setMist(mistP); mistPainted();
-      S.unkStyle=m&&typeof m.unkStyle==="number"?m.unkStyle:0; $("uStyle").value=String(S.unkStyle);
+      S.unkStyle=m&&typeof m.unkStyle==="number"?m.unkStyle:3; S.unkText=m&&typeof m.unkText==="string"?m.unkText:"UNKNOWN"; syncUnk();
       unkP.fill(0); if(r.unk&&r.unk.length===MW*MH) unkP.set(r.unk); if(gView) gView.setUnk(unkP); unkPainted();
       if(!VIEWER&&m&&typeof m.title==="string"){ S.title=m.title; $("pubTitle").value=m.title; }
       if(VIEWER&&m&&typeof m.title==="string"&&m.title){ document.title=m.title; var h1=document.querySelector("h1"); if(h1) h1.textContent=m.title; }
@@ -1781,9 +1803,17 @@ function syncPaint(){
 }
 ["uHide","uShow"].forEach(function(id){ $(id).addEventListener("click",function(){ S.punk=this.dataset.utool; syncPaint(); }); });
 var unkPrev=false;
-$("uStyle").value=String(S.unkStyle||0);
-$("uStyle").addEventListener("change",function(){ S.unkStyle=+this.value; saveSettings(); render(true); });
+function drawUnkText(){ if(!gView) return; var cv=document.createElement("canvas"), c2=cv.getContext("2d"), t=String(S.unkText||"").trim(), fs=50; cv.width=512; cv.height=192;   // the label, drawn once and handed to the globe to repeat across unknown areas
+  if(t){ c2.fillStyle="#fff"; c2.textAlign="center"; c2.textBaseline="middle"; try{ c2.letterSpacing="6px"; }catch(e){}
+    do{ c2.font="600 "+fs+"px 'IBM Plex Sans',system-ui,sans-serif"; fs-=3; }while(fs>12&&c2.measureText(t).width>460); c2.fillText(t,256,96); }
+  gView.setUnkText(cv); }
+function syncUnk(){ if(S.unkStyle==null) S.unkStyle=3; if(typeof S.unkText!=="string") S.unkText="UNKNOWN"; $("uStyle").value=String(S.unkStyle); $("uText").value=S.unkText; $("uTextRow").style.display=S.unkStyle===3?"":"none"; drawUnkText(); }
+syncUnk(); if(document.fonts&&document.fonts.ready) document.fonts.ready.then(function(){ drawUnkText(); render(true); });
+$("uStyle").addEventListener("change",function(){ S.unkStyle=+this.value; syncUnk(); saveSettings(); render(true); });
+$("uText").addEventListener("input",function(){ S.unkText=this.value; drawUnkText(); saveSettings(); render(true); });
 $("uPrev").addEventListener("change",function(){ unkPrev=this.checked; render(true); });
+$("uPaint").addEventListener("click",function(){ S.pmode="unknown"; syncPaint(); dragPaint=true; applyDrag(); });
+$("uClear").addEventListener("click",function(){ if(!unkPainted()) return; pushUndo({layers:{bio:new Uint8Array(bioOv),dp:new Float32Array(dP),mist:new Uint8Array(mistP),unk:new Uint8Array(unkP)}}); unkP.fill(0); unkAny=false; if(gView) gView.setUnk(unkP); saveLayersSoon(); render(true); say("Everything revealed"); });
 $("pMode").addEventListener("change",function(){ S.pmode=this.value; syncPaint();
   if(S.pmode==="mist"){ if(S.view!=="elev"&&S.view!=="sat"&&S.view!=="biome") setView("sat"); }
   else if(S.pmode!=="terrain"&&S.pmode!=="unknown"){ if(!clim) say("Simulate the climate first. Painted biomes and rainfall sit on top of it."); else setView(S.pmode==="biome"?"biome":"rain"); } });
@@ -1829,7 +1859,7 @@ function setPinMode(m){ pinMode=m; $("pinAdd").setAttribute("aria-pressed",m==="
   if(m&&dragPaint){ dragPaint=false; applyDrag(); }
   if(m) say(m==="add"?"Click the globe or the flat map to place the new pin.":"Click the globe or the flat map to move this pin."); }
 function pinAt(ll){
-  if(pinMode==="add"){ setSnap(""); S.pins.push({name:"New location",note:"",file:"",lat:ll.lat,lon:ll.lon}); setPinMode(""); saveSettings(); selectPin(S.pins.length-1,false); $("pnName").focus(); $("pnName").select(); say("Pin placed"); }
+  if(pinMode==="add"){ setSnap(""); showTab("Places"); S.pins.push({name:"New location",note:"",file:"",lat:ll.lat,lon:ll.lon}); setPinMode(""); saveSettings(); selectPin(S.pins.length-1,false); $("pnName").focus(); $("pnName").select(); say("Pin placed"); }
   else if(pinMode==="move"&&S.pins[pinSel]){ setSnap(""); S.pins[pinSel].lat=ll.lat; S.pins[pinSel].lon=ll.lon; setPinMode(""); saveSettings(); showPin(); render(); say("Pin moved"); }
 }
 $("pinAdd").addEventListener("click",function(){ setPinMode(pinMode==="add"?"":"add"); });
@@ -1917,7 +1947,7 @@ function placeInfo(){
   el.style.transform="translate("+px.toFixed(0)+"px,"+py.toFixed(0)+"px)";
 }
 $("infoClose").addEventListener("click",hideInfo);
-$("infoEdit").addEventListener("click",function(){ var b=$("pinBox"); if(b&&!b.hidden){ b.scrollIntoView({block:"center",behavior:"smooth"}); $("pnName").focus(); } });
+$("infoEdit").addEventListener("click",function(){ showTab("Places"); var b=$("pinBox"); if(b&&!b.hidden){ b.scrollIntoView({block:"center",behavior:"smooth"}); $("pnName").focus(); } });
 $("infoLink").addEventListener("click",function(ev){ if(desk){ ev.preventDefault(); desk.openExternal(this.href); } });
 $("infoPin").addEventListener("click",function(){ if(!infoLL) return; var ll=infoLL; hideInfo(); pinMode="add"; pinAt(ll); });
 window.addEventListener("keydown",function(ev){ if(ev.key==="Escape"){ if(pinMode) setPinMode(""); else if(infoLL){ hideInfo(); } } });
@@ -1984,7 +2014,7 @@ syncFind();
 /* ---------- Viewer build: the same globe, read-only ---------- */
 if(VIEWER){ (function(){
   document.title="Worldsphere Viewer"; var h1=document.querySelector("h1"); if(h1) h1.textContent="Worldsphere Viewer"; var tg=document.querySelector(".tag"); if(tg) tg.textContent="";
-  var hide={"Generate a world":1,"Sea level":1,"Erode":1,"Climate":1,"Edit by hand":1,"Satellite colours":1}, off=false, side=$("saveH").closest("aside");
+  var hide={"Generate a world":1,"Sea level":1,"Erode":1,"Climate":1,"Edit by hand":1,"Satellite colours":1,"Unknown areas":1}, off=false, side=$("saveH").closest("aside");
   Array.prototype.forEach.call(side.children,function(el){ if(el.tagName==="H2") off=!!hide[el.textContent.trim()]; if(off) el.hidden=true; if(off) el.style.display="none"; });
   ["saveH","expH","blank","infoPin","pnMove","pnDel","pinAdd","pubH","pubBox","vaultRow","vaultNote","pinBox"].forEach(function(id){ var el=$(id); if(el) el.style.display="none"; });
   var dsw=document.querySelector(".dragsw"); dsw.querySelector("span").style.display="none"; dsw.querySelector(".segc").style.display="none";
@@ -2023,6 +2053,19 @@ else Promise.all([idbGet("h"),idbGet("riv")]).then(function(r){ var buf=r[0];
 if(window.ResizeObserver){ var ro=new ResizeObserver(function(){ render(true); }); ro.observe(gWrap); ro.observe(fWrap); }
 window.addEventListener("resize",function(){ render(true); });
 render(true);
+/* ---------- The side panel's sections are sorted into four tabs, so nothing is a long scroll away ---------- */
+var TABS=[["Terrain",["Generate a world","Sea level","Erode","Edit by hand"]],["Climate",["Climate","Satellite colours"]],["Places",["Pins","Locations","Unknown areas"]],["Share",["File","Publish","Export"]]], tabEls={}, tabNow="";
+function showTab(n){ if(!tabEls[n]) return; tabNow=n; for(var k in tabEls){ var on=k===n; tabEls[k].btn.setAttribute("aria-selected",on?"true":"false"); tabEls[k].panels.forEach(function(p){ p.hidden=!on; }); }
+  try{ localStorage.setItem(KEY+"-tab",n); }catch(e){} prevSoon(); }
+(function(){ var side=document.querySelector(".side"), kids=Array.prototype.slice.call(side.children), bar=document.createElement("div"), cur=null, first=null; bar.className="tabs"; bar.setAttribute("role","tablist");
+  kids.forEach(function(el){ if(el.tagName==="H2"){ var name=el.textContent.trim(), tab=null; TABS.forEach(function(t){ if(t[1].indexOf(name)>=0) tab=t[0]; });
+      if(!tab){ cur=null; return; } cur=document.createElement("section"); cur.className="tabp"; cur.dataset.tab=tab; cur.dataset.gone=(el.hidden||el.style.display==="none")?"1":""; if(!first) first=el; side.insertBefore(cur,el); }
+    if(cur) cur.appendChild(el); });
+  if(!first) return; side.insertBefore(bar,side.querySelector(".tabp"));
+  TABS.forEach(function(t){ var ps=Array.prototype.slice.call(side.querySelectorAll('.tabp[data-tab="'+t[0]+'"]')).filter(function(p){ if(p.dataset.gone){ p.remove(); return false; } return true; }); if(!ps.length) return;
+    var b=document.createElement("button"); b.type="button"; b.textContent=t[0]; b.setAttribute("role","tab"); b.addEventListener("click",function(){ showTab(t[0]); side.scrollTop=Math.min(side.scrollTop,bar.offsetTop); }); bar.appendChild(b); tabEls[t[0]]={btn:b,panels:ps}; });
+  var names=Object.keys(tabEls), want=""; try{ want=localStorage.getItem(KEY+"-tab")||""; }catch(e){} if(names.length<2) bar.style.display="none"; showTab(tabEls[want]?want:names[0]);
+})();
 /* ---------- Every slider's number can be clicked and typed over ---------- */
 (function(){
   var FREE={sea:1,mist:1,cTilt:0.1,cWarm:0.1};   // these take values finer than the slider's own steps

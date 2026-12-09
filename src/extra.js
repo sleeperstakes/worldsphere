@@ -77,9 +77,17 @@ function syncPaint(){
 }
 ["uHide","uShow"].forEach(function(id){ $(id).addEventListener("click",function(){ S.punk=this.dataset.utool; syncPaint(); }); });
 var unkPrev=false;
-$("uStyle").value=String(S.unkStyle||0);
-$("uStyle").addEventListener("change",function(){ S.unkStyle=+this.value; saveSettings(); render(true); });
+function drawUnkText(){ if(!gView) return; var cv=document.createElement("canvas"), c2=cv.getContext("2d"), t=String(S.unkText||"").trim(), fs=50; cv.width=512; cv.height=192;   // the label, drawn once and handed to the globe to repeat across unknown areas
+  if(t){ c2.fillStyle="#fff"; c2.textAlign="center"; c2.textBaseline="middle"; try{ c2.letterSpacing="6px"; }catch(e){}
+    do{ c2.font="600 "+fs+"px 'IBM Plex Sans',system-ui,sans-serif"; fs-=3; }while(fs>12&&c2.measureText(t).width>460); c2.fillText(t,256,96); }
+  gView.setUnkText(cv); }
+function syncUnk(){ if(S.unkStyle==null) S.unkStyle=3; if(typeof S.unkText!=="string") S.unkText="UNKNOWN"; $("uStyle").value=String(S.unkStyle); $("uText").value=S.unkText; $("uTextRow").style.display=S.unkStyle===3?"":"none"; drawUnkText(); }
+syncUnk(); if(document.fonts&&document.fonts.ready) document.fonts.ready.then(function(){ drawUnkText(); render(true); });
+$("uStyle").addEventListener("change",function(){ S.unkStyle=+this.value; syncUnk(); saveSettings(); render(true); });
+$("uText").addEventListener("input",function(){ S.unkText=this.value; drawUnkText(); saveSettings(); render(true); });
 $("uPrev").addEventListener("change",function(){ unkPrev=this.checked; render(true); });
+$("uPaint").addEventListener("click",function(){ S.pmode="unknown"; syncPaint(); dragPaint=true; applyDrag(); });
+$("uClear").addEventListener("click",function(){ if(!unkPainted()) return; pushUndo({layers:{bio:new Uint8Array(bioOv),dp:new Float32Array(dP),mist:new Uint8Array(mistP),unk:new Uint8Array(unkP)}}); unkP.fill(0); unkAny=false; if(gView) gView.setUnk(unkP); saveLayersSoon(); render(true); say("Everything revealed"); });
 $("pMode").addEventListener("change",function(){ S.pmode=this.value; syncPaint();
   if(S.pmode==="mist"){ if(S.view!=="elev"&&S.view!=="sat"&&S.view!=="biome") setView("sat"); }
   else if(S.pmode!=="terrain"&&S.pmode!=="unknown"){ if(!clim) say("Simulate the climate first. Painted biomes and rainfall sit on top of it."); else setView(S.pmode==="biome"?"biome":"rain"); } });
@@ -125,7 +133,7 @@ function setPinMode(m){ pinMode=m; $("pinAdd").setAttribute("aria-pressed",m==="
   if(m&&dragPaint){ dragPaint=false; applyDrag(); }
   if(m) say(m==="add"?"Click the globe or the flat map to place the new pin.":"Click the globe or the flat map to move this pin."); }
 function pinAt(ll){
-  if(pinMode==="add"){ setSnap(""); S.pins.push({name:"New location",note:"",file:"",lat:ll.lat,lon:ll.lon}); setPinMode(""); saveSettings(); selectPin(S.pins.length-1,false); $("pnName").focus(); $("pnName").select(); say("Pin placed"); }
+  if(pinMode==="add"){ setSnap(""); showTab("Places"); S.pins.push({name:"New location",note:"",file:"",lat:ll.lat,lon:ll.lon}); setPinMode(""); saveSettings(); selectPin(S.pins.length-1,false); $("pnName").focus(); $("pnName").select(); say("Pin placed"); }
   else if(pinMode==="move"&&S.pins[pinSel]){ setSnap(""); S.pins[pinSel].lat=ll.lat; S.pins[pinSel].lon=ll.lon; setPinMode(""); saveSettings(); showPin(); render(); say("Pin moved"); }
 }
 $("pinAdd").addEventListener("click",function(){ setPinMode(pinMode==="add"?"":"add"); });
@@ -213,7 +221,7 @@ function placeInfo(){
   el.style.transform="translate("+px.toFixed(0)+"px,"+py.toFixed(0)+"px)";
 }
 $("infoClose").addEventListener("click",hideInfo);
-$("infoEdit").addEventListener("click",function(){ var b=$("pinBox"); if(b&&!b.hidden){ b.scrollIntoView({block:"center",behavior:"smooth"}); $("pnName").focus(); } });
+$("infoEdit").addEventListener("click",function(){ showTab("Places"); var b=$("pinBox"); if(b&&!b.hidden){ b.scrollIntoView({block:"center",behavior:"smooth"}); $("pnName").focus(); } });
 $("infoLink").addEventListener("click",function(ev){ if(desk){ ev.preventDefault(); desk.openExternal(this.href); } });
 $("infoPin").addEventListener("click",function(){ if(!infoLL) return; var ll=infoLL; hideInfo(); pinMode="add"; pinAt(ll); });
 window.addEventListener("keydown",function(ev){ if(ev.key==="Escape"){ if(pinMode) setPinMode(""); else if(infoLL){ hideInfo(); } } });
@@ -280,7 +288,7 @@ syncFind();
 /* ---------- Viewer build: the same globe, read-only ---------- */
 if(VIEWER){ (function(){
   document.title="Worldsphere Viewer"; var h1=document.querySelector("h1"); if(h1) h1.textContent="Worldsphere Viewer"; var tg=document.querySelector(".tag"); if(tg) tg.textContent="";
-  var hide={"Generate a world":1,"Sea level":1,"Erode":1,"Climate":1,"Edit by hand":1,"Satellite colours":1}, off=false, side=$("saveH").closest("aside");
+  var hide={"Generate a world":1,"Sea level":1,"Erode":1,"Climate":1,"Edit by hand":1,"Satellite colours":1,"Unknown areas":1}, off=false, side=$("saveH").closest("aside");
   Array.prototype.forEach.call(side.children,function(el){ if(el.tagName==="H2") off=!!hide[el.textContent.trim()]; if(off) el.hidden=true; if(off) el.style.display="none"; });
   ["saveH","expH","blank","infoPin","pnMove","pnDel","pinAdd","pubH","pubBox","vaultRow","vaultNote","pinBox"].forEach(function(id){ var el=$(id); if(el) el.style.display="none"; });
   var dsw=document.querySelector(".dragsw"); dsw.querySelector("span").style.display="none"; dsw.querySelector(".segc").style.display="none";
