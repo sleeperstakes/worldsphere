@@ -24,7 +24,7 @@ function stampLayer(c,pressure){
     forBrush(c,TW,TH,sinLon,cosLon,function(i,f,x,y){ if(i<0){ if(stroke&&!stroke.rows.has(y)) stroke.rows.set(y,bioOv.slice(y*TW,y*TW+TW)); return; } bioOv[i]=val; }); bioDirty=true; }
   else if(S.pmode==="unknown"){ var hide=S.punk!=="show";
     forBrush(c,MW,MH,mSin,mCos,function(i,f,x,y){ if(i<0){ if(stroke&&!stroke.rows.has(y)) stroke.rows.set(y,unkP.slice(y*MW,y*MW+MW)); return; }
-      var a=Math.min(255,Math.round(f*900)), v=unkP[i]; unkP[i]=hide?(a>v?a:v):(255-a<v?255-a:v); }); unkDirty=true; unkAny=true; }
+      var a=Math.min(255,Math.round(f*420)), v=unkP[i]; unkP[i]=hide?(a>v?a:v):(255-a<v?255-a:v); }); unkDirty=true; unkAny=true; }
   else if(S.pmode==="mist"){ var ma=S.brush.str/100*36*pressure, mw=Math.min(1,S.brush.str/100*1.5), mt=S.pmist;
     forBrush(c,MW,MH,mSin,mCos,function(i,f,x,y){ if(i<0){ if(stroke&&!stroke.rows.has(y)) stroke.rows.set(y,mistP.slice(y*MW*2,y*MW*2+MW*2)); return; }
       var k=i*2, v=mistP[k], s=mistP[k+1];
@@ -76,6 +76,10 @@ function syncPaint(){
   $("layerNote").textContent="";
 }
 ["uHide","uShow"].forEach(function(id){ $(id).addEventListener("click",function(){ S.punk=this.dataset.utool; syncPaint(); }); });
+var unkPrev=false;
+$("uStyle").value=String(S.unkStyle||0);
+$("uStyle").addEventListener("change",function(){ S.unkStyle=+this.value; saveSettings(); render(true); });
+$("uPrev").addEventListener("change",function(){ unkPrev=this.checked; render(true); });
 $("pMode").addEventListener("change",function(){ S.pmode=this.value; syncPaint();
   if(S.pmode==="mist"){ if(S.view!=="elev"&&S.view!=="sat"&&S.view!=="biome") setView("sat"); }
   else if(S.pmode!=="terrain"&&S.pmode!=="unknown"){ if(!clim) say("Simulate the climate first. Painted biomes and rainfall sit on top of it."); else setView(S.pmode==="biome"?"biome":"rain"); } });
