@@ -172,34 +172,49 @@ $("vault").addEventListener("input",function(){ S.vault=this.value; saveSettings
 
 /* ---------- Labels: words written on the surface of the world, not tied to any pin ----------
    Each is an ordinary piece of text, squeezed and turned every frame so that it lies flat on the globe where it was put: it shrinks towards the edge and vanishes round the back. */
-var lbSel=-1, lbMode="", lbEls=[];
+var lbSel=-1, lbMode="", lbEls=[], lbHit=-1;
+var LBFONTS=[["Marcellus","'Marcellus',Georgia,serif"],["Sans","'IBM Plex Sans',system-ui,sans-serif"],["Serif","Georgia,'Times New Roman',serif"],["Typewriter","'Courier New',Courier,monospace"],["Script","'Segoe Script','Brush Script MT','Snell Roundhand',cursive"],["Heavy","Impact,'Arial Black',sans-serif"]];
+(function(){ var sel=$("lbFont"); LBFONTS.forEach(function(f,i){ var o=document.createElement("option"); o.value=String(i); o.textContent=f[0]; sel.appendChild(o); }); })();
+function lbPt(L){ return L.pt||(L.size?L.size*3:12); }   // sizes are in points, like a font: 12 pt stands 4 degrees tall on the globe
+var lbCv=document.createElement("canvas").getContext("2d");
 function buildLabels(){ var box=$("gLabels"), ul=$("lbList"); box.innerHTML=""; ul.innerHTML=""; lbEls=[];
-  S.labels.forEach(function(L,i){ var el=document.createElement("div"); el.className="wlabel"+(i===lbSel&&!VIEWER?" sel":""); el.textContent=L.text; el.style.color=L.color||"#ffffff"; box.appendChild(el); lbEls.push(el);
+  S.labels.forEach(function(L,i){ var el=document.createElement("div"), fam=(LBFONTS[L.font|0]||LBFONTS[0])[1], ga=L.glowA==null?60:L.glowA, gc=L.glow||"#000000", rec={el:el,sp:[],w:[],tot:0}; el.className="wlabel";
+    el.style.fontFamily=fam; el.style.color=L.color||"#ffffff"; el.style.textShadow=ga>0?("0 0 "+(1+ga/50).toFixed(1)+"px "+gc+",0 0 "+(ga/10).toFixed(1)+"px "+gc):"none";
+    lbCv.font="20px "+fam; Array.from(L.text||"").forEach(function(ch){ var w=lbCv.measureText(ch).width+2.8, sp=null;   // each letter is its own piece, so the word can bend with the globe
+      if(ch.trim()){ sp=document.createElement("span"); sp.textContent=ch; if(!VIEWER) sp.addEventListener("pointerdown",function(ev){ lbHit=i; gCan.dispatchEvent(new PointerEvent("pointerdown",ev)); ev.preventDefault(); }); el.appendChild(sp); }
+      rec.sp.push(sp); rec.w.push(w); rec.tot+=w; });
+    box.appendChild(el); lbEls.push(rec);
     var li=document.createElement("li"), b=document.createElement("button"); b.type="button"; b.className=i===lbSel?"sel":""; b.textContent=L.text||"(empty)"; b.addEventListener("click",function(){ selectLabel(i,true); }); li.appendChild(b); ul.appendChild(li); });
   if(!S.labels.length){ var e=document.createElement("li"); e.className="small"; e.textContent="No labels yet. Press Add label, then click the globe."; ul.appendChild(e); } }
-function placeLabels(){ if(!lbEls.length) return; var g=geom(), d=0.5; $("gLabels").style.clipPath="circle("+g.R.toFixed(1)+"px at "+g.cx.toFixed(1)+"px "+g.cy.toFixed(1)+"px)";   /* nothing may hang off the edge of the globe */
-  S.labels.forEach(function(L,i){ var el=lbEls[i]; if(!el) return; var q=proj(L.lat,L.lon,g); if(!q.vis){ el.style.display="none"; return; }
-    var qe=proj(L.lat,L.lon+d/Math.max(0.05,Math.cos(L.lat*RAD)),g), qn=proj(Math.min(89.9,L.lat+d),L.lon,g), k=(L.size||4)/d/20;
-    var ax=(qe.x-q.x)*k, ay=(qe.y-q.y)*k, cx=-(qn.x-q.x)*k, cy=-(qn.y-q.y)*k, flat=g.R*d*RAD*k, face=(ax*cy-ay*cx)/(flat*flat), fade=Math.max(0,Math.min(1,(face-0.1)/0.3));
-    if(fade<=0){ el.style.display="none"; return; }
-    el.style.display=""; el.style.opacity=((L.op==null?85:L.op)/100*fade).toFixed(3);
-    el.style.transform="matrix("+ax.toFixed(4)+","+ay.toFixed(4)+","+cx.toFixed(4)+","+cy.toFixed(4)+","+q.x.toFixed(1)+","+q.y.toFixed(1)+") rotate("+(-(L.rot||0))+"deg) translate(-50%,-50%)"; }); }
+gCan.addEventListener("pointerup",function(){ var i=lbHit; lbHit=-1; if(i<0||moved>=5||dragPaint||pinMode||lbMode||selMode||!S.labels[i]) return; hideInfo(); showTab("Editing"); selectLabel(i,false); var bx=$("lbBox"); if(bx&&!bx.hidden) bx.scrollIntoView({block:"center",behavior:"smooth"}); });
+function placeLabels(){ if(!lbEls.length) return; var g=geom(), f0=view.lat*RAD, l0=view.lon*RAD, cf=Math.cos(f0), sf=Math.sin(f0), cl=Math.cos(l0), sl=Math.sin(l0), cr=Math.cos(g.roll||0), sr=Math.sin(g.roll||0);
+  function scr(v){ var x1=v[0]*cl-v[2]*sl, z1=v[0]*sl+v[2]*cl, y2=v[1]*cf-z1*sf; return [(x1*cr+y2*sr)*g.R, -(-x1*sr+y2*cr)*g.R, v[1]*sf+z1*cf]; }   // where a direction from the planet's centre lands on screen; the third number is how squarely it faces the viewer
+  $("gLabels").style.clipPath="circle("+g.R.toFixed(1)+"px at "+g.cx.toFixed(1)+"px "+g.cy.toFixed(1)+"px)";   /* nothing may hang off the edge of the globe */
+  S.labels.forEach(function(L,i){ var rec=lbEls[i]; if(!rec) return;
+    var la=L.lat*RAD, lo=L.lon*RAD, c1=Math.cos(la), s1=Math.sin(la), co=Math.cos(lo), so=Math.sin(lo), th=(L.rot||0)*RAD, ct=Math.cos(th), st=Math.sin(th);
+    var P=[c1*so,s1,c1*co], T=[co*ct-s1*so*st, c1*st, -so*ct-s1*co*st], k=lbPt(L)/3*RAD/20, acc=0, op=(L.op==null?85:L.op)/100;   // P: the spot. T: the way the writing runs across the surface from it. k: how much of the globe one unit of the letters covers
+    for(var n=0;n<rec.sp.length;n++){ var w=rec.w[n], sp=rec.sp[n], a=(acc+w/2-rec.tot/2)*k; acc+=w; if(!sp) continue;
+      var ca=Math.cos(a), sa=Math.sin(a), Q=[P[0]*ca+T[0]*sa,P[1]*ca+T[1]*sa,P[2]*ca+T[2]*sa], X=[-P[0]*sa+T[0]*ca,-P[1]*sa+T[1]*ca,-P[2]*sa+T[2]*ca], Y=[X[1]*Q[2]-X[2]*Q[1],X[2]*Q[0]-X[0]*Q[2],X[0]*Q[1]-X[1]*Q[0]];   // each letter rides the curve: Q where it sits, X the way it reads, Y down its height
+      var q=scr(Q); if(q[2]<0.04){ sp.style.display="none"; continue; }
+      var ex=scr(X), ey=scr(Y); sp.style.display=""; sp.style.opacity=(op*Math.min(1,(q[2]-0.04)/0.25)).toFixed(3);
+      sp.style.transform="matrix("+(ex[0]*k).toFixed(4)+","+(ex[1]*k).toFixed(4)+","+(ey[0]*k).toFixed(4)+","+(ey[1]*k).toFixed(4)+","+(g.cx+q[0]).toFixed(1)+","+(g.cy+q[1]).toFixed(1)+") translate(-50%,-50%)"; } }); }
 function showLabel(){ var L=S.labels[lbSel]; $("lbBox").hidden=!L; if(!L) return;
-  $("lbText").value=L.text; $("lbSize").value=L.size||4; $("lbSizeV").textContent=(+(L.size||4)).toFixed(1)+"\u00b0"; $("lbRot").value=L.rot||0; $("lbRotV").textContent=(L.rot||0)+"\u00b0";
-  $("lbOp").value=L.op==null?85:L.op; $("lbOpV").textContent=(L.op==null?85:L.op)+"%"; $("lbCol").value=L.color||"#ffffff"; }
+  $("lbText").value=L.text; $("lbFont").value=String(L.font|0); $("lbSize").value=lbPt(L); $("lbSizeV").textContent=Math.round(lbPt(L))+" pt"; $("lbRot").value=L.rot||0; $("lbRotV").textContent=(L.rot||0)+"\u00b0";
+  $("lbOp").value=L.op==null?85:L.op; $("lbOpV").textContent=(L.op==null?85:L.op)+"%"; $("lbCol").value=L.color||"#ffffff"; $("lbGlow").value=L.glow||"#000000"; $("lbGlowA").value=L.glowA==null?60:L.glowA; $("lbGlowAV").textContent=(L.glowA==null?60:L.glowA)+"%"; }
 function selectLabel(i,centre){ lbSel=i; var L=S.labels[i]; if(L&&centre){ view.lon=L.lon; view.lat=Math.max(-89,Math.min(89,L.lat)); } buildLabels(); showLabel(); render(); }
 function setLbMode(m){ lbMode=m; $("lbAdd").setAttribute("aria-pressed",m==="add"?"true":"false"); $("lbMove").setAttribute("aria-pressed",m==="move"?"true":"false"); setTimeout(syncTools,0);
   if(m&&dragPaint){ dragPaint=false; applyDrag(); } if(m&&pinMode) setPinMode("");
   if(m) say(m==="add"?"Click the globe to place the label.":"Click the globe to move this label."); }
 function labelAt(ll){
-  if(lbMode==="add"){ setSnap(""); showTab("Editing"); S.labels.push({text:"New label",lat:ll.lat,lon:ll.lon,size:4,rot:0,op:85,color:"#ffffff"}); setLbMode(""); saveSettings(); selectLabel(S.labels.length-1,false); $("lbText").focus(); $("lbText").select(); say("Label placed"); }
+  if(lbMode==="add"){ setSnap(""); showTab("Editing"); S.labels.push({text:"New label",lat:ll.lat,lon:ll.lon,pt:12,font:0,rot:0,op:85,color:"#ffffff",glow:"#000000",glowA:60}); setLbMode(""); saveSettings(); selectLabel(S.labels.length-1,false); $("lbText").focus(); $("lbText").select(); say("Label placed"); }
   else if(lbMode==="move"&&S.labels[lbSel]){ setSnap(""); S.labels[lbSel].lat=ll.lat; S.labels[lbSel].lon=ll.lon; setLbMode(""); saveSettings(); render(); say("Label moved"); }
 }
 $("lbAdd").addEventListener("click",function(){ setLbMode(lbMode==="add"?"":"add"); });
 $("lbMove").addEventListener("click",function(){ setLbMode(lbMode==="move"?"":"move"); });
 $("lbDel").addEventListener("click",function(){ if(!S.labels[lbSel]) return; S.labels.splice(lbSel,1); lbSel=-1; setLbMode(""); saveSettings(); buildLabels(); showLabel(); render(); });
-["lbText","lbSize","lbRot","lbOp","lbCol"].forEach(function(id){ $(id).addEventListener("input",function(){ var L=S.labels[lbSel]; if(!L) return; L.text=$("lbText").value; L.size=+$("lbSize").value; L.rot=+$("lbRot").value; L.op=+$("lbOp").value; L.color=$("lbCol").value;
-  saveSettings(); if(id==="lbText"||id==="lbCol") buildLabels(); showLabel(); render(); }); });
+["lbText","lbSize","lbRot","lbOp","lbCol","lbFont","lbGlow","lbGlowA"].forEach(function(id){ $(id).addEventListener(id==="lbFont"?"change":"input",function(){ var L=S.labels[lbSel]; if(!L) return; L.text=$("lbText").value; L.pt=+$("lbSize").value; delete L.size; L.rot=+$("lbRot").value; L.op=+$("lbOp").value; L.color=$("lbCol").value; L.font=+$("lbFont").value; L.glow=$("lbGlow").value; L.glowA=+$("lbGlowA").value;
+  saveSettings(); if(id!=="lbSize"&&id!=="lbRot"&&id!=="lbOp") buildLabels(); showLabel(); render(); }); });
+if(document.fonts&&document.fonts.ready) document.fonts.ready.then(function(){ buildLabels(); render(); });
 window.addEventListener("keydown",function(ev){ if(ev.key==="Escape"&&lbMode) setLbMode(""); });
 
 /* ---------- Descriptions kept in step with the Obsidian notes the pins name ----------
