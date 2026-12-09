@@ -27,6 +27,9 @@ html,body{height:100%;margin:0}
 #busy{position:fixed;inset:0;z-index:900;background:rgba(8,9,18,.78);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px}
 #busy[hidden]{display:none}
 #busy .ldMsg{opacity:.9;font-size:14px}
+.typeable{cursor:text;border-bottom:1px dotted rgba(255,255,255,.28)}
+.typeable:hover,.typeable:focus-visible{border-bottom-color:var(--gold,#e9b949);outline:none}
+.typebox{width:5.4em;font:inherit;font-variant-numeric:tabular-nums;background:var(--raised);color:var(--text);border:1px solid #e9b949;border-radius:4px;padding:1px 4px;text-align:right;flex:none}
 .gUndo{display:inline-flex;align-items:center;gap:5px;margin-left:4px}
 .expPrev{position:relative;margin:8px 0 2px;border:1px solid var(--line);border-radius:6px;overflow:hidden;background:repeating-conic-gradient(#1b1d30 0% 25%,#141627 0% 50%) 50%/16px 16px;line-height:0;text-align:center}
 .expPrev canvas{max-width:100%;height:auto}
@@ -200,6 +203,7 @@ select{background:var(--raised);border:1px solid var(--line);border-radius:6px;p
       <p class="small m-layer" id="layerNote"></p>
       <label for="bSize">Size <span id="bSizeV"></span></label><input id="bSize" type="range" min="0.5" max="40" step="0.5">
       <label class="m-str" for="bStr">Strength <span id="bStrV"></span></label><input class="m-str" id="bStr" type="range" min="1" max="100" step="1">
+      <label class="m-terrain" for="bJag" title="Breaks the edge of what you raise, lower or flatten into bays, headlands and islands">Jagged <span id="bJagV"></span></label><input class="m-terrain" id="bJag" type="range" min="0" max="100" step="5">
       <button class="undoBtn" disabled>Undo</button>
     </div>
     <div class="pins" id="gPins"></div>
@@ -748,13 +752,22 @@ function render(flatToo){   // true: redraw the flat map now. "lazy": a few time
 var undoStack=[], stroke=null, dirty=null, flatTarget=0, lastDir=null, painting=false;
 function markDirty(x0,y0,x1,y1){ if(!dirty) dirty={x0:x0,y0:y0,x1:x1,y1:y1}; else{ dirty.x0=Math.min(dirty.x0,x0); dirty.y0=Math.min(dirty.y0,y0); dirty.x1=Math.max(dirty.x1,x1); dirty.y1=Math.max(dirty.y1,y1); } }
 function flushDirty(){ if(!dirty) return; if(gView) gView.patch(h,dirty.x0,dirty.y0,dirty.x1-dirty.x0+1,dirty.y1-dirty.y0+1); dirty=null; }
+/* A fixed rough pattern over the whole globe. With Jagged turned up, the brush acts strongly in some spots and hardly at all in others, so the shore it leaves is broken into bays, headlands and islands, and going over it again deepens the same shapes. */
+var jagC=null;
+function jagH(x,y,z){ var n=Math.imul(x,374761393)^Math.imul(y,668265263)^Math.imul(z,1440662683); n=Math.imul(n^(n>>>13),1274126177); return ((n^(n>>>16))>>>0)/4294967296; }
+function jagN(x,y,z){ var xi=Math.floor(x), yi=Math.floor(y), zi=Math.floor(z), fx=x-xi, fy=y-yi, fz=z-zi; fx=fx*fx*(3-2*fx); fy=fy*fy*(3-2*fy); fz=fz*fz*(3-2*fz);
+  var a=jagH(xi,yi,zi), b=jagH(xi+1,yi,zi), c=jagH(xi,yi+1,zi), d=jagH(xi+1,yi+1,zi), e=jagH(xi,yi,zi+1), f=jagH(xi+1,yi,zi+1), g=jagH(xi,yi+1,zi+1), k=jagH(xi+1,yi+1,zi+1);
+  var p=a+(b-a)*fx, q=c+(d-c)*fx, r=e+(f-e)*fx, t=g+(k-g)*fx; p+=(q-p)*fy; r+=(t-r)*fy; return p+(r-p)*fz; }
+function jagAt(i,x,y,z){ if(!jagC){ jagC=new Float32Array(N); jagC.fill(NaN); } var v=jagC[i]; if(v===v) return v;
+  var s=0, a=0.5, f=18; for(var o=0;o<5;o++){ s+=a*jagN(x*f+o*17.3+40,y*f+43.1,z*f+47.7); f*=2.07; a*=0.5; }
+  v=(s/0.969-0.5)*5; v=v<-1.3?-1.3:v>1.3?1.3:v; jagC[i]=v; return v; }
 function stamp(c,pressure){
   if(S.pmode!=="terrain"){ stampLayer(c,pressure); return; }
   var b=S.brush, r=b.size*RAD, cr=Math.cos(r), sr=Math.sin(r), invC=1/(1-cr), tool=b.tool, str=b.str/100;
   var lat=Math.asin(Math.max(-1,Math.min(1,c[1])))/RAD, lon=Math.atan2(c[0],c[2])/RAD;
   var y0=Math.max(0,Math.floor((0.5-(lat+b.size)/180)*TH)), y1=Math.min(TH-1,Math.ceil((0.5-(lat-b.size)/180)*TH));
   var xc=Math.floor((lon/360+0.5)*TW), dH=str*0.02*pressure, kS=Math.min(1,str*0.9*pressure), kF=Math.min(1,str*0.5*pressure);
-  var minX=TW, maxX=-1, full=false, x,y,k, rimR=r*0.7, cD=str*0.3, peak=b.size>=3;
+  var minX=TW, maxX=-1, full=false, x,y,k, rimR=r*0.7, cD=str*0.3, peak=b.size>=3, jag=(tool==="raise"||tool==="lower"||tool==="flatten")?(b.jag||0)/100*1.6:0;
   for(y=y0;y<=y1;y++){
     var cl=cosLat[y], sl=sinLat[y], rowFull=cl<=sr*1.05, half=rowFull?TW:Math.ceil(Math.asin(Math.min(1,sr/cl))/(2*Math.PI)*TW)+1;
     if(half*2+1>=TW) rowFull=true;
@@ -768,6 +781,7 @@ function stamp(c,pressure){
       var dot=cl*sinLon[x]*c[0]+sl*c[1]+cl*cosLon[x]*c[2]; if(dot<cr) continue;
       var f=1-(1-dot)*invC; if(f<=0) continue; f*=f;
       var i=row+x, v=h[i];
+      if(jag>0){ f*=Math.max(0,1+jag*jagAt(i,cl*sinLon[x],sl,cl*cosLon[x])); if(f<=0) continue; }
       if(tool==="erode"){ var mv=Math.round(Math.sqrt(f)*255*Math.min(1,str*2)); if(eroMask&&mv>eroMask[i]) eroMask[i]=mv; continue; }   // only marks where to erode; the work is done when the brush is lifted
       if(tool==="raise") v+=dH*f;
       else if(tool==="lower") v-=dH*f;
@@ -1089,7 +1103,7 @@ $("vSmooth").addEventListener("click",function(){ S.band=false; syncBand(); save
 var TOOLS=["tRaise","tLower","tSmooth","tFlatten","tCrater","tErode"];
 var TOOLNOTE={raise:"Lifts the surface.",lower:"Pushes the surface down.",smooth:"Averages the surface.",flatten:"Levels to the height where the stroke starts.",crater:"One click, one crater. Size sets how wide, strength how deep."};
 function syncBrush(){
-  var b=S.brush; $("bSize").value=b.size; $("bStr").value=b.str; $("bSizeV").textContent=(+b.size).toFixed(1)+"°"; $("bStrV").textContent=b.str+"%";
+  var b=S.brush; $("bSize").value=b.size; $("bStr").value=b.str; $("bSizeV").textContent=(+b.size).toFixed(1)+"°"; $("bStrV").textContent=b.str+"%"; $("bJag").value=b.jag||0; $("bJagV").textContent=(b.jag||0)+"%";
   TOOLS.forEach(function(id){ var el=$(id); el.setAttribute("aria-pressed",el.dataset.tool===b.tool?"true":"false"); });
   $("toolNote").textContent=b.tool==="crater"?"One click, one crater":b.tool==="erode"?"Brush over land, then let go: rivers cut valleys only there":""; $("toolbar").hidden=!dragPaint; $("startPaint").textContent=dragPaint?"Hide brushes":"Show brushes";
 }
@@ -1101,6 +1115,7 @@ function applyDrag(){
 }
 $("bSize").addEventListener("input",function(){ S.brush.size=+this.value; syncBrush(); saveSettings(); });
 $("bStr").addEventListener("input",function(){ S.brush.str=+this.value; syncBrush(); saveSettings(); });
+$("bJag").addEventListener("input",function(){ S.brush.jag=+this.value; syncBrush(); saveSettings(); });
 TOOLS.forEach(function(id){ $(id).addEventListener("click",function(){ S.brush.tool=this.dataset.tool; dragPaint=true; saveSettings(); applyDrag(); }); });
 $("dPaint").addEventListener("click",function(){ dragPaint=true; applyDrag(); });
 $("dTurn").addEventListener("click",function(){ dragPaint=false; applyDrag(); });
@@ -1214,6 +1229,25 @@ Promise.all([idbGet("h"),idbGet("riv")]).then(function(r){ var buf=r[0];
 if(window.ResizeObserver){ var ro=new ResizeObserver(function(){ render(true); }); ro.observe(gWrap); ro.observe(fWrap); }
 window.addEventListener("resize",function(){ render(true); });
 render(true);
+/* ---------- Every slider's number can be clicked and typed over ---------- */
+(function(){
+  var FREE={sea:1,mist:1,cTilt:0.1,cWarm:0.1};   // these take values finer than the slider's own steps
+  document.querySelectorAll('input[type="range"]').forEach(function(r){
+    var v=$(r.id+"V")||$(r.id.replace(/^hue_/,"hueV_")); if(!v||v===r) return;
+    v.classList.add("typeable"); v.tabIndex=0; v.setAttribute("role","button"); v.title="Click to type a value";
+    function open(ev){ if(ev){ ev.preventDefault(); ev.stopPropagation(); } if(v.hidden||r.disabled) return;
+      var box=document.createElement("input"), ex=parseFloat(r.dataset.exact), done=false; box.type="number"; box.className="typebox"; box.min=r.min; box.max=r.max; box.step=FREE[r.id]||r.step||1;
+      box.value=(isFinite(ex)&&Math.abs(ex-r.value)<=(+r.step||1)/2)?ex:r.value; box.setAttribute("aria-label",r.labels&&r.labels[0]?r.labels[0].textContent.trim():"Value");
+      v.hidden=true; v.parentNode.insertBefore(box,v.nextSibling); box.focus(); box.select();
+      function close(apply){ if(done) return; done=true; var n=parseFloat(box.value); box.remove(); v.hidden=false;
+        if(apply&&isFinite(n)&&n!==+r.value){ n=Math.max(+r.min,Math.min(+r.max,n)); var st=r.step; if(FREE[r.id]) r.step=FREE[r.id]; r.value=n; r.dataset.exact=r.value;
+          r.dispatchEvent(new Event("input",{bubbles:true})); r.dispatchEvent(new Event("change",{bubbles:true})); if(FREE[r.id]) r.step=st; } }
+      box.addEventListener("keydown",function(e){ e.stopPropagation(); if(e.key==="Enter"){ e.preventDefault(); close(true); } else if(e.key==="Escape"){ e.preventDefault(); close(false); } });
+      box.addEventListener("click",function(e){ e.stopPropagation(); }); box.addEventListener("blur",function(){ close(true); });
+    }
+    v.addEventListener("click",open); v.addEventListener("keydown",function(e){ if(e.key==="Enter"||e.key===" ") open(e); });
+  });
+})();
 /*END*/
 }
 (function(){ var done=false, go=function(){ if(done) return; done=true; __boot(); };   // let the loading screen reach the display before the heavy work starts
