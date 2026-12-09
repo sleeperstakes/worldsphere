@@ -863,7 +863,7 @@ function idbGet(key){ return idb().then(function(db){ return new Promise(functio
 /* ---------- 16-bit PNG in and out, with the settings in a text chunk ---------- */
 var crcT=(function(){ var t=new Uint32Array(256); for(var n=0;n<256;n++){ var c=n; for(var k=0;k<8;k++) c=c&1?0xEDB88320^(c>>>1):c>>>1; t[n]=c>>>0; } return t; })();
 function crc(buf){ var c=0xFFFFFFFF; for(var i=0;i<buf.length;i++) c=crcT[(c^buf[i])&255]^(c>>>8); return (c^0xFFFFFFFF)>>>0; }
-/* A world is one file: a 16-bit picture of the heights with everything else tucked inside it. Where any file name is allowed it is saved as .worldsphere; inside Claude only common file types may be saved, so there it is .worldsphere.png. Older saves were zips holding world.png and still open. */
+/* A world is one file: a 16-bit picture of the heights with everything else tucked inside it. Where any file name is allowed it is saved as .worldsphere; inside Claude only common file types may be saved, so there the .worldsphere file is put inside a zip. Either opens, and so does a zip that has been packed by another program. */
 function zipOne(name,bytes){
   var nm=new TextEncoder().encode(name), c=crc(bytes), n=bytes.length, lh=new Uint8Array(30+nm.length), cd=new Uint8Array(46+nm.length), eo=new Uint8Array(22), a=new DataView(lh.buffer), b=new DataView(cd.buffer), e=new DataView(eo.buffer);
   a.setUint32(0,0x04034b50,true); a.setUint16(4,20,true); a.setUint16(8,0,true); a.setUint16(12,0x21,true); a.setUint32(14,c,true); a.setUint32(18,n,true); a.setUint32(22,n,true); a.setUint16(26,nm.length,true); lh.set(nm,30);
@@ -871,11 +871,14 @@ function zipOne(name,bytes){
   e.setUint32(0,0x06054b50,true); e.setUint16(8,1,true); e.setUint16(10,1,true); e.setUint32(12,cd.length,true); e.setUint32(16,lh.length+n,true);
   return new Blob([lh,bytes,cd,eo],{type:"application/zip"});
 }
-function unzipOne(buf){   // returns the first stored file of a zip, or the buffer itself if it is not a zip
-  var u=new Uint8Array(buf), d=new DataView(buf); if(u.length<30||d.getUint32(0,true)!==0x04034b50) return buf;
-  if(d.getUint16(8,true)!==0) return buf; var nl=d.getUint16(26,true), xl=d.getUint16(28,true), n=d.getUint32(18,true), st=30+nl+xl;
-  if(!n){ var k=u.length-22; while(k>0&&d.getUint32(k,true)!==0x06054b50) k--; var co=d.getUint32(k+16,true); n=d.getUint32(co+20,true); }
-  return buf.slice(st,st+n);
+function unzipOne(buf){   // gives the first file inside a zip, whether stored as it is or packed; anything that is not a zip comes back untouched
+  var u=new Uint8Array(buf), d=new DataView(buf); if(u.length<30||d.getUint32(0,true)!==0x04034b50) return Promise.resolve(buf);
+  var how=d.getUint16(8,true), nl=d.getUint16(26,true), xl=d.getUint16(28,true), n=d.getUint32(18,true), st=30+nl+xl;
+  if(!n||n===0xFFFFFFFF||(d.getUint16(6,true)&8)){ var k=u.length-22; while(k>0&&d.getUint32(k,true)!==0x06054b50) k--; if(k>0){ var co=d.getUint32(k+16,true); if(co+46<=u.length&&d.getUint32(co,true)===0x02014b50) n=d.getUint32(co+20,true); } }
+  var body=buf.slice(st,st+n);
+  if(how===0) return Promise.resolve(body);
+  if(how===8) return new Response(new Blob([body]).stream().pipeThrough(new DecompressionStream("deflate-raw"))).arrayBuffer();
+  return Promise.resolve(buf);
 }
 function chunk(type,data){ var out=new Uint8Array(12+data.length), dv=new DataView(out.buffer); dv.setUint32(0,data.length);
   for(var i=0;i<4;i++) out[4+i]=type.charCodeAt(i); out.set(data,8); dv.setUint32(8+data.length,crc(out.subarray(4,8+data.length))); return out; }
@@ -940,7 +943,8 @@ function withBusy(msg,fn){   // shows a waiting screen, lets it reach the displa
   $("busyMsg").textContent=msg; $("busy").hidden=false; var done=function(){ $("busy").hidden=true; };
   requestAnimationFrame(function(){ setTimeout(function(){ var r; try{ r=fn(); }catch(e){ r=null; say("This browser could not build the file."); } Promise.resolve(r).then(done,function(){ done(); say("This browser could not build the file."); }); },40); });
 }
-$("saveH").addEventListener("click",function(){ withBusy("Saving the world…",function(){ return encodePng16(false).then(function(blob){ saveFile("world-"+S.gen.seed+((desk||!window.claude)?".worldsphere":".worldsphere.png"),blob); }); }); });
+$("saveH").addEventListener("click",function(){ withBusy("Saving the world…",function(){ return encodePng16(false).then(function(blob){ if(desk||!window.claude){ saveFile("world-"+S.gen.seed+".worldsphere",blob); return; }
+    return blob.arrayBuffer().then(function(ab){ saveFile("world-"+S.gen.seed+"-worldsphere.zip",zipOne("world-"+S.gen.seed+".worldsphere",new Uint8Array(ab))); }); }); }); });
 $("expH").addEventListener("click",function(){ withBusy("Building the height map…",function(){ return encodePng16(true).then(function(blob){ saveFile("world-"+S.gen.seed+"-height.png",blob); }); }); });
 /* ---------- Exporting pictures: the whole map in a chosen projection, or just a selected area, each in a chosen style ---------- */
 var PROJ=[[0,"Equirectangular",4096,2048],[1,"Mercator",3072,3072],[2,"Mollweide",4096,2048],[3,"Equal Earth",4096,1994],[4,"Two hemispheres",4096,2048],[5,"North and south polar",4096,2048]];
@@ -1003,7 +1007,7 @@ $("selArea").addEventListener("click",function(){ selMode=!selMode; if(selMode&&
 $("selClear").addEventListener("click",function(){ sel=null; selMode=false; syncSel(); render(true); });
 $("loadH").addEventListener("change",function(){ var f=this.files&&this.files[0]; this.value=""; if(f&&!generating) openWorldBlob(f); });
 function openWorldBlob(f){
-  f.arrayBuffer().then(function(buf){ try{ buf=unzipOne(buf); }catch(e){} return decodePng16(buf).catch(function(){ return null; }); }).then(function(r){
+  f.arrayBuffer().then(function(buf){ return unzipOne(buf).catch(function(){ return buf; }); }).then(function(buf){ return decodePng16(buf).catch(function(){ return null; }); }).then(function(r){
     if(r){ var m=r.meta;
       clim=null; bioOv.fill(0); dP.fill(0); if(r.bio&&r.bio.length===N){ bioOv.set(r.bio); fixBio(); } if(r.rain&&r.rain.byteLength===CN*4) dP.set(new Float32Array(r.rain.buffer,r.rain.byteOffset,CN));
       if(gView) gView.setBio(bioOv); applyRain(); calcShares(); saveLayersSoon();
