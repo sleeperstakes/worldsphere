@@ -77,6 +77,7 @@ function syncPaint(){
 }
 ["uHide","uShow"].forEach(function(id){ $(id).addEventListener("click",function(){ S.punk=this.dataset.utool; syncPaint(); }); });
 var unkPrev=false;
+function unkFog(){ return unkAny&&(VIEWER||unkPrev)&&S.unkStyle===3; }   // unknown areas are being shown under the world's mist, which has to be kept drawn
 function drawUnkText(){ if(!gView) return; var cv=document.createElement("canvas"), c2=cv.getContext("2d"), t=String(S.unkText||"").trim(), fs=50; cv.width=512; cv.height=192;   // the label, drawn once and handed to the globe to repeat across unknown areas
   if(t){ c2.fillStyle="#fff"; c2.textAlign="center"; c2.textBaseline="middle"; try{ c2.letterSpacing="6px"; }catch(e){}
     do{ c2.font="600 "+fs+"px 'IBM Plex Sans',system-ui,sans-serif"; fs-=3; }while(fs>12&&c2.measureText(t).width>460); c2.fillText(t,256,96); }

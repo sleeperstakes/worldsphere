@@ -503,10 +503,6 @@ bandFn("landC",LT,LC), bandFn("seaC",ST,SC), rampFn("tempC",TEMP), rampFn("rainC
 " float g=(1.-smoothstep(.003,.015,sl))*(1.-smoothstep(.2,.4,e));",
 " return t*w*(.35+.65*g)*(.8+.2*co)*(1.-.55*smoothstep(20.,25.,T)*smoothstep(1500.,2300.,P));}",
 "float landLv(float e,float fw){return "+LT.map(function(t){ return "clamp((e-"+t.toFixed(3)+")/fw+.5,0.,1.)"; }).join("+")+";}",
-"float unkFc(vec2 fc){if(uMode>3.5||(uMode>.5&&uProj>.5))return 1.;vec2 u;",   /* how unknown the world is under a given spot on the screen, so a whole word can be shown or left out together */
-" if(uMode>.5){u=fc/uRes;if(u.x<0.||u.x>1.||u.y<0.||u.y>1.)return 0.;u.x=fract(u.x+uLon0/6.2831853);return tx(uUnk,u).r;}",
-" vec2 p=(fc-uRes*.5)/uRad;float r2=dot(p,p);if(r2>.97)return 0.;p=vec2(p.x*cos(uRoll)-p.y*sin(uRoll),p.x*sin(uRoll)+p.y*cos(uRoll));float z=sqrt(1.-r2),cl=cos(uLat),sl=sin(uLat),co=cos(uLon),so=sin(uLon);",
-" float y1=p.y*cl+z*sl,z1=-p.y*sl+z*cl;vec3 d=normalize(vec3(p.x*co+z1*so,y1,-p.x*so+z1*co));return tx(uUnk,vec2(atan(d.x,d.z)/6.2831853+.5,.5-asin(clamp(d.y,-1.,1.))/3.1415927)).r;}",
 "vec3 shade(vec3 d,float ringW,float fp){",
 " vec2 uv=vec2(atan(d.x,d.z)/6.2831853+.5,.5-asin(clamp(d.y,-1.,1.))/3.1415927);",
 " float cl=max(.08,sqrt(1.-d.y*d.y));float s=max(1.,fp);float du=s/(2048.*cl),dv=s/1024.;",
@@ -570,9 +566,17 @@ bandFn("landC",LT,LC), bandFn("seaC",ST,SC), rampFn("tempC",TEMP), rampFn("rainC
 "    a=smoothstep(.48,.52,uk);c=mix(c,un,a);c=mix(c,vec3(.23,.16,.09),.85*smoothstep(.455,.495,uk)*(1.-smoothstep(.505,.545,uk)));}",
 "   else if(uUnkS<1.5){float fb=n3(d*5.+vec3(2.))*.5+n3(d*12.+vec3(7.))*.3+n3(d*27.)*.2;",   /* fog: a pale bank of cloud that thins out at its edge */
 "    un=mix(vec3(.58,.63,.73),vec3(.94,.96,.99),smoothstep(.25,.8,fb));a=smoothstep(.30,.72,uk+(fb-.5)*.3);c=mix(c,un,a);}",
-"   else if(uUnkS>2.5){vec2 fq=gl_FragCoord.xy/uUnkT,tq=vec2(fq.x/176.,fq.y/66.);float rw2=floor(tq.y);tq.x+=.5*mod(rw2,2.);float tv=fract(tq.y);if(uMode<.5||uMode>3.5)tv=1.-tv;",   /* striped: dark grey bands that fade softly into the world, with a word written across them */
-"    un=mix(vec3(.165,.175,.205),vec3(.235,.245,.28),step(.5,fract((fq.x+fq.y)/16.)));vec2 wc=vec2((floor(tq.x)+.5-.5*mod(rw2,2.))*176.,(rw2+.5)*66.)*uUnkT,wo=vec2(70.*uUnkT,0.);float wv=smoothstep(.6,.75,min(unkFc(wc),min(unkFc(wc-wo),unkFc(wc+wo))));un=mix(un,vec3(.66,.68,.74),.8*tx(uUnkTx,vec2(fract(tq.x),tv)).r*wv*smoothstep(.5,.7,uk));",
-"    a=smoothstep(.30,.70,uk);c=mix(c,un,a);}",
+"   else if(uUnkS>2.5){vec4 A,B;",   /* striped: the world's own mist laid over the land, greyed, with dark bands across it and a word written on the ground beneath */
+"#ifdef CLOUDS",
+"    clouds(d,uv,1.,A,B);",
+"#else",
+"    A=tx(uCA,uv);B=tx(uCB,uv);",
+"#endif",
+"    un=uBand>.5?mix(vec3(.60,.65,.79),vec3(.85,.875,.935),floor(clamp(smoothstep(.24,.86,B.a/.7),0.,.999)*4.)/3.):A.rgb*(.86+.14*B.g);un=mix(un,vec3(.5,.52,.56),.2)*.9;",
+"    vec2 fq=gl_FragCoord.xy/uUnkT;un=mix(un,vec3(.2,.21,.245),.36*step(.5,fract((fq.x+fq.y)/16.)));",
+"    float lo=atan(d.x,d.z),la=asin(clamp(d.y,-1.,1.)),rw2=floor(la/.11),lac=(rw2+.5)*.11,nn=max(1.,floor(6.2831853*cos(lac)/.30+.5)),tX=(lo+3.1415927)/6.2831853*nn+.5*mod(rw2,2.);",   /* the label lies on the planet: rows along the lines of latitude, each word shown only where all of it fits inside the unknown area */
+"    float uC=(floor(tX)+.5-.5*mod(rw2,2.))/nn,vC=.5-lac/3.1415927,wv=smoothstep(.6,.75,min(tx(uUnk,vec2(uC,vC)).r,min(tx(uUnk,vec2(uC-.4/nn,vC)).r,tx(uUnk,vec2(uC+.4/nn,vC)).r)));",
+"    un=mix(un,vec3(.95,.96,.98),.85*tx(uUnkTx,vec2(fract(tX),1.-fract(la/.11))).r*wv);a=smoothstep(.30,.70,uk);c=mix(c,un,a);}",
 "   else{un=vec3(.055,.06,.095)*(.85+.3*n3(d*30.));a=smoothstep(.36,.64,uk);c=mix(c,un,a);c+=vec3(.20,.25,.45)*.5*smoothstep(.34,.5,uk)*(1.-smoothstep(.5,.66,uk));}}",   /* dark: the land sinks into shadow, with a faint glow along the edge */
 "  else{c=mix(c,vec3(.62,.2,.72),smoothstep(.48,.52,uk)*(.28+.3*step(.5,fract((gl_FragCoord.x+gl_FragCoord.y)/12.))));c=mix(c,vec3(.85,.4,.95),.8*smoothstep(.46,.495,uk)*(1.-smoothstep(.505,.54,uk)));}}",
 " return c;}",
@@ -723,7 +727,7 @@ function makeView(canvas){
       if(canvas.width!==w||canvas.height!==hh){ canvas.width=w; canvas.height=hh; }
       if(!fin(P0)) return;
       bakeSky(w,hh);
-      if((S.view==="elev"||S.view==="biome"||S.view==="sat")&&(cloudF()>0||S.mistAt!=null||mistAny)){   // cloud or mist is on screen: keep its picture fresh
+      if(unkFog()||(S.view==="elev"||S.view==="biome"||S.view==="sat")&&(cloudF()>0||S.mistAt!=null||mistAny)){   // cloud or mist is on screen: keep its picture fresh
         var a=Math.asin(Math.min(1,Math.hypot(w,hh)/2/Math.max(1,(radCss||1)*dpr)))/Math.PI, out=view.zoom<0.99||a>0.45;
         bakeClouds(out&&view.zoom<0.99?1024:2048, out?0:0.5-view.lat/180-a, out?1:0.5-view.lat/180+a); }
       gl.bindFramebuffer(gl.FRAMEBUFFER,null); use(P0); uniforms(0,w,hh,(radCss||1)*dpr); gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
@@ -1143,7 +1147,7 @@ setInterval(function(){   // zoomed out: the planet turns slowly on its axis und
   if(document.visibilityState!=="visible"||exporting||generating) return;
   var orb=orbF(), cloudView=(S.view==="elev"||S.view==="biome"||S.view==="sat");
   if(orb>0||cloudF()>0){ if(orb>0&&!Object.keys(ptrs).length&&!infoLL&&!pinMode&&!selMode) view.lon=wrapLon(view.lon-1.1*orb*dt); render(); }
-  else if(animN%3===0&&cloudView&&(S.mistAt!=null||mistAny)) render();
+  else if(animN%3===0&&(unkFog()||cloudView&&(S.mistAt!=null||mistAny))) render();
 },33);
 $("ltg").addEventListener("change",function(){ S.ltg=this.checked; saveSettings(); render(); });
 $("mist").addEventListener("input",function(){ var v=+this.value; S.mistAt=v<=-10050?null:v; syncDry(); saveSettings(); render(true); });
