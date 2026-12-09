@@ -5,6 +5,11 @@ var MW=1024, MH=512, mistP=new Uint8Array(MW*MH*2).fill(128), mistDirty=false, m
 (function(){ for(var i=0;i<MW;i++){ var a=((i+0.5)/MW-0.5)*2*Math.PI; mSin[i]=Math.sin(a); mCos[i]=Math.cos(a); } })();
 function setMistBytes(b){ if(!b) return; if(b.length===MW*MH*2) mistP.set(b); else if(b.length===MW*MH) for(var i=0;i<b.length;i++) mistP[i*2]=b[i]; }   // older saves hold the mist only
 var unkP=new Uint8Array(MW*MH), unkAny=false, unkDirty=false;   // painted "unknown": 255 where the world is to be kept hidden on a published page
+var unkB=new Uint8Array(MW*MH), unkT=new Uint16Array(MW*MH);   // a softened copy of the painted shape: this is what the globe draws from, so the edge can be smooth and then roughened
+function pushUnk(){ if(!gView) return; var R=6, D=2*R+1, x,y,k,s,row;
+  for(y=0;y<MH;y++){ row=y*MW; s=0; for(k=-R;k<=R;k++) s+=unkP[row+((k+MW)%MW)]; for(x=0;x<MW;x++){ unkT[row+x]=s; s+=unkP[row+((x+R+1)%MW)]-unkP[row+((x-R+MW)%MW)]; } }
+  for(x=0;x<MW;x++){ s=0; for(k=-R;k<=R;k++) s+=unkT[Math.min(MH-1,Math.max(0,k))*MW+x]; for(y=0;y<MH;y++){ unkB[y*MW+x]=s/(D*D)+0.5|0; s+=unkT[Math.min(MH-1,y+R+1)*MW+x]-unkT[Math.max(0,y-R)*MW+x]; } }
+  gView.setUnk(unkB); }
 function unkPainted(){ for(var i=0;i<unkP.length;i++) if(unkP[i]>20){ unkAny=true; return true; } unkAny=false; return false; }
 function unkAt(lat,lon){ if(!unkAny) return false; var ux=Math.min(MW-1,Math.max(0,Math.floor((lon/360+0.5)*MW))), uy=Math.min(MH-1,Math.max(0,Math.floor((0.5-lat/180)*MH))); return unkP[uy*MW+ux]>127; }
 var mistAny=false;
@@ -38,7 +43,7 @@ function stampLayer(c,pressure){
 function applyRain(){ if(!clim) return; var P0=clim.P0, P=clim.P, d=clim.data; for(var i=0;i<CN;i++){ var v=P0[i]+dP[i]; v=v<0?0:v>8000?8000:v; P[i]=v; d[i*4+2]=v; } if(gView) gView.setClimate(d); }
 function flushLayers(now){   // send painted changes to the map; while a stroke is in progress, at most about ten times a second
   var t=performance.now(); if(!now&&t-lastLayerFlush<90){ clearTimeout(layerTimer); layerTimer=setTimeout(function(){ flushLayers(true); render(true); },100); return; }
-  lastLayerFlush=t; if(bioDirty){ if(gView) gView.setBio(bioOv); bioDirty=false; } if(rainDirty){ applyRain(); rainDirty=false; } if(mistDirty){ if(gView) gView.setMist(mistP); mistDirty=false; } if(unkDirty){ if(gView) gView.setUnk(unkP); unkDirty=false; }
+  lastLayerFlush=t; if(bioDirty){ if(gView) gView.setBio(bioOv); bioDirty=false; } if(rainDirty){ applyRain(); rainDirty=false; } if(mistDirty){ if(gView) gView.setMist(mistP); mistDirty=false; } if(unkDirty){ pushUnk(); unkDirty=false; }
 }
 function bioAt(i,T,amp,P){ var o=bioOv[i]; return o?o-1:biomeId(T,amp,P); }
 function calcShares(){   // shares of land, measured on the same pixels and with the same rules the map is drawn with, weighted by true area on the sphere
@@ -54,9 +59,9 @@ function saveLayersSoon(){ clearTimeout(layerSave); layerSave=setTimeout(functio
 var layerStash=null;   // what clearLayers wiped, kept for Undo
 function clearLayers(all){   // all: a new world is coming, so the unknown areas go too
   layerStash=(anySet(bioOv)||anySet(dP)||mistPainted()||(all&&unkAny))?{bio:new Uint8Array(bioOv),dp:new Float32Array(dP),mist:new Uint8Array(mistP),unk:all?new Uint8Array(unkP):null}:null; mistAny=false;
-  if(all){ unkP.fill(0); unkAny=false; if(gView) gView.setUnk(unkP); } bioOv.fill(0); dP.fill(0); mistP.fill(128); if(gView) gView.setMist(mistP); if(gView) gView.setBio(bioOv); applyRain(); calcShares(); saveLayersSoon(); }
+  if(all){ unkP.fill(0); unkAny=false; pushUnk(); } bioOv.fill(0); dP.fill(0); mistP.fill(128); if(gView) gView.setMist(mistP); if(gView) gView.setBio(bioOv); applyRain(); calcShares(); saveLayersSoon(); }
 function undoLayer(u){
-  if(u.kind==="unknown"){ u.rows.forEach(function(r,y){ unkP.set(r,y*MW); }); unkPainted(); if(gView) gView.setUnk(unkP); saveLayersSoon(); render(true); return; }
+  if(u.kind==="unknown"){ u.rows.forEach(function(r,y){ unkP.set(r,y*MW); }); unkPainted(); pushUnk(); saveLayersSoon(); render(true); return; }
   if(u.kind==="mist"){ u.rows.forEach(function(r,y){ mistP.set(r,y*MW*2); }); if(gView) gView.setMist(mistP); saveLayersSoon(); render(true); return; }
   if(u.kind==="biome"){ u.rows.forEach(function(r,y){ bioOv.set(r,y*TW); }); if(gView) gView.setBio(bioOv); }
   else { u.rows.forEach(function(r,y){ dP.set(r,y*CW); }); applyRain(); }
@@ -82,13 +87,16 @@ function drawUnkText(){ if(!gView) return; var cv=document.createElement("canvas
   if(t){ c2.fillStyle="#fff"; c2.textAlign="center"; c2.textBaseline="middle"; try{ c2.letterSpacing="6px"; }catch(e){}
     do{ c2.font="600 "+fs+"px 'IBM Plex Sans',system-ui,sans-serif"; fs-=3; }while(fs>12&&c2.measureText(t).width>460); c2.fillText(t,256,96); }
   gView.setUnkText(cv); }
-function syncUnk(){ if(S.unkStyle==null) S.unkStyle=3; if(typeof S.unkText!=="string") S.unkText="UNKNOWN"; $("uStyle").value=String(S.unkStyle); $("uText").value=S.unkText; $("uTextRow").style.display=S.unkStyle===3?"":"none"; drawUnkText(); }
+function syncUnk(){ if(S.unkStyle==null) S.unkStyle=3; if(typeof S.unkText!=="string") S.unkText="UNKNOWN"; if(!(S.unkSize>0)) S.unkSize=1; if(S.unkOp==null) S.unkOp=85;
+  $("uStyle").value=String(S.unkStyle); $("uText").value=S.unkText; $("uSize").value=S.unkSize; $("uSizeV").textContent=(+S.unkSize).toFixed(1)+"\u00d7"; $("uOp").value=S.unkOp; $("uOpV").textContent=S.unkOp+"%"; drawUnkText(); }
+$("uSize").addEventListener("input",function(){ S.unkSize=+this.value; syncUnk(); saveSettings(); render(true); });
+$("uOp").addEventListener("input",function(){ S.unkOp=+this.value; syncUnk(); saveSettings(); render(true); });
 syncUnk(); if(document.fonts&&document.fonts.ready) document.fonts.ready.then(function(){ drawUnkText(); render(true); });
 $("uStyle").addEventListener("change",function(){ S.unkStyle=+this.value; syncUnk(); saveSettings(); render(true); });
 $("uText").addEventListener("input",function(){ S.unkText=this.value; drawUnkText(); saveSettings(); render(true); });
 $("uPrev").addEventListener("change",function(){ unkPrev=this.checked; render(true); });
-$("uPaint").addEventListener("click",function(){ S.pmode="unknown"; syncPaint(); dragPaint=true; applyDrag(); });
-$("uClear").addEventListener("click",function(){ if(!unkPainted()) return; pushUndo({layers:{bio:new Uint8Array(bioOv),dp:new Float32Array(dP),mist:new Uint8Array(mistP),unk:new Uint8Array(unkP)}}); unkP.fill(0); unkAny=false; if(gView) gView.setUnk(unkP); saveLayersSoon(); render(true); say("Everything revealed"); });
+$("uPaint").addEventListener("click",function(){ pickTool("unknown"); });
+$("uClear").addEventListener("click",function(){ if(!unkPainted()) return; pushUndo({layers:{bio:new Uint8Array(bioOv),dp:new Float32Array(dP),mist:new Uint8Array(mistP),unk:new Uint8Array(unkP)}}); unkP.fill(0); unkAny=false; pushUnk(); saveLayersSoon(); render(true); say("Everything revealed"); });
 $("pMode").addEventListener("change",function(){ S.pmode=this.value; syncPaint();
   if(S.pmode==="mist"){ if(S.view!=="elev"&&S.view!=="sat"&&S.view!=="biome") setView("sat"); }
   else if(S.pmode!=="terrain"&&S.pmode!=="unknown"){ if(!clim) say("Simulate the climate first. Painted biomes and rainfall sit on top of it."); else setView(S.pmode==="biome"?"biome":"rain"); } });
@@ -130,11 +138,11 @@ function showPin(){
   var a=$("pnLink"); a.href="obsidian://open?vault="+encodeURIComponent(S.vault)+"&file="+encodeURIComponent(p.file||p.name); $("pnUrl").textContent=a.href;
 }
 function selectPin(i,centre){ pinSel=i; var p=S.pins[i]; if(p&&centre){ view.lon=p.lon; view.lat=Math.max(-89,Math.min(89,p.lat)); } buildPins(); showPin(); render(); if(p) showInfo({lat:p.lat,lon:p.lon},i); }
-function setPinMode(m){ pinMode=m; $("pinAdd").setAttribute("aria-pressed",m==="add"?"true":"false"); $("pnMove").setAttribute("aria-pressed",m==="move"?"true":"false");
+function setPinMode(m){ pinMode=m; setTimeout(syncTools,0); $("pinAdd").setAttribute("aria-pressed",m==="add"?"true":"false"); $("pnMove").setAttribute("aria-pressed",m==="move"?"true":"false");
   if(m&&dragPaint){ dragPaint=false; applyDrag(); }
   if(m) say(m==="add"?"Click the globe or the flat map to place the new pin.":"Click the globe or the flat map to move this pin."); }
 function pinAt(ll){
-  if(pinMode==="add"){ setSnap(""); showTab("Places"); S.pins.push({name:"New location",note:"",file:"",lat:ll.lat,lon:ll.lon}); setPinMode(""); saveSettings(); selectPin(S.pins.length-1,false); $("pnName").focus(); $("pnName").select(); say("Pin placed"); }
+  if(pinMode==="add"){ setSnap(""); showTab("Editing"); S.pins.push({name:"New location",note:"",file:"",lat:ll.lat,lon:ll.lon}); setPinMode(""); saveSettings(); selectPin(S.pins.length-1,false); $("pnName").focus(); $("pnName").select(); say("Pin placed"); }
   else if(pinMode==="move"&&S.pins[pinSel]){ setSnap(""); S.pins[pinSel].lat=ll.lat; S.pins[pinSel].lon=ll.lon; setPinMode(""); saveSettings(); showPin(); render(); say("Pin moved"); }
 }
 $("pinAdd").addEventListener("click",function(){ setPinMode(pinMode==="add"?"":"add"); });
@@ -222,7 +230,7 @@ function placeInfo(){
   el.style.transform="translate("+px.toFixed(0)+"px,"+py.toFixed(0)+"px)";
 }
 $("infoClose").addEventListener("click",hideInfo);
-$("infoEdit").addEventListener("click",function(){ showTab("Places"); var b=$("pinBox"); if(b&&!b.hidden){ b.scrollIntoView({block:"center",behavior:"smooth"}); $("pnName").focus(); } });
+$("infoEdit").addEventListener("click",function(){ showTab("Editing"); var b=$("pinBox"); if(b&&!b.hidden){ b.scrollIntoView({block:"center",behavior:"smooth"}); $("pnName").focus(); } });
 $("infoLink").addEventListener("click",function(ev){ if(desk){ ev.preventDefault(); desk.openExternal(this.href); } });
 $("infoPin").addEventListener("click",function(){ if(!infoLL) return; var ll=infoLL; hideInfo(); pinMode="add"; pinAt(ll); });
 window.addEventListener("keydown",function(ev){ if(ev.key==="Escape"){ if(pinMode) setPinMode(""); else if(infoLL){ hideInfo(); } } });
