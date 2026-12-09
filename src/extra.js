@@ -4,6 +4,9 @@ function fixBio(){ for(var i=0;i<N;i++) if(bioOv[i]>BIO.length) bioOv[i]=BIO.len
 var MW=1024, MH=512, mistP=new Uint8Array(MW*MH*2).fill(128), mistDirty=false, mSin=new Float32Array(MW), mCos=new Float32Array(MW);
 (function(){ for(var i=0;i<MW;i++){ var a=((i+0.5)/MW-0.5)*2*Math.PI; mSin[i]=Math.sin(a); mCos[i]=Math.cos(a); } })();
 function setMistBytes(b){ if(!b) return; if(b.length===MW*MH*2) mistP.set(b); else if(b.length===MW*MH) for(var i=0;i<b.length;i++) mistP[i*2]=b[i]; }   // older saves hold the mist only
+var unkP=new Uint8Array(MW*MH), unkAny=false, unkDirty=false;   // painted "unknown": 255 where the world is to be kept hidden on a published page
+function unkPainted(){ for(var i=0;i<unkP.length;i++) if(unkP[i]>20){ unkAny=true; return true; } unkAny=false; return false; }
+function unkAt(lat,lon){ if(!unkAny) return false; var ux=Math.min(MW-1,Math.max(0,Math.floor((lon/360+0.5)*MW))), uy=Math.min(MH-1,Math.max(0,Math.floor((0.5-lat/180)*MH))); return unkP[uy*MW+ux]>127; }
 var mistAny=false;
 function mistPainted(){ for(var i=0;i<mistP.length;i++) if(mistP[i]!==128){ mistAny=true; return true; } mistAny=false; return false; }
 var cSin=new Float32Array(CW), cCos=new Float32Array(CW);
@@ -19,6 +22,9 @@ function forBrush(c,GW,GH,sinT,cosT,cb){   // calls cb for every cell under the 
 function stampLayer(c,pressure){
   if(S.pmode==="biome"){ var val=S.pbio;
     forBrush(c,TW,TH,sinLon,cosLon,function(i,f,x,y){ if(i<0){ if(stroke&&!stroke.rows.has(y)) stroke.rows.set(y,bioOv.slice(y*TW,y*TW+TW)); return; } bioOv[i]=val; }); bioDirty=true; }
+  else if(S.pmode==="unknown"){ var hide=S.punk!=="show";
+    forBrush(c,MW,MH,mSin,mCos,function(i,f,x,y){ if(i<0){ if(stroke&&!stroke.rows.has(y)) stroke.rows.set(y,unkP.slice(y*MW,y*MW+MW)); return; }
+      var a=Math.min(255,Math.round(f*900)), v=unkP[i]; unkP[i]=hide?(a>v?a:v):(255-a<v?255-a:v); }); unkDirty=true; unkAny=true; }
   else if(S.pmode==="mist"){ var ma=S.brush.str/100*36*pressure, mw=Math.min(1,S.brush.str/100*1.5), mt=S.pmist;
     forBrush(c,MW,MH,mSin,mCos,function(i,f,x,y){ if(i<0){ if(stroke&&!stroke.rows.has(y)) stroke.rows.set(y,mistP.slice(y*MW*2,y*MW*2+MW*2)); return; }
       var k=i*2, v=mistP[k], s=mistP[k+1];
@@ -32,7 +38,7 @@ function stampLayer(c,pressure){
 function applyRain(){ if(!clim) return; var P0=clim.P0, P=clim.P, d=clim.data; for(var i=0;i<CN;i++){ var v=P0[i]+dP[i]; v=v<0?0:v>8000?8000:v; P[i]=v; d[i*4+2]=v; } if(gView) gView.setClimate(d); }
 function flushLayers(now){   // send painted changes to the map; while a stroke is in progress, at most about ten times a second
   var t=performance.now(); if(!now&&t-lastLayerFlush<90){ clearTimeout(layerTimer); layerTimer=setTimeout(function(){ flushLayers(true); render(true); },100); return; }
-  lastLayerFlush=t; if(bioDirty){ if(gView) gView.setBio(bioOv); bioDirty=false; } if(rainDirty){ applyRain(); rainDirty=false; } if(mistDirty){ if(gView) gView.setMist(mistP); mistDirty=false; }
+  lastLayerFlush=t; if(bioDirty){ if(gView) gView.setBio(bioOv); bioDirty=false; } if(rainDirty){ applyRain(); rainDirty=false; } if(mistDirty){ if(gView) gView.setMist(mistP); mistDirty=false; } if(unkDirty){ if(gView) gView.setUnk(unkP); unkDirty=false; }
 }
 function bioAt(i,T,amp,P){ var o=bioOv[i]; return o?o-1:biomeId(T,amp,P); }
 function calcShares(){   // shares of land, measured on the same pixels and with the same rules the map is drawn with, weighted by true area on the sphere
@@ -44,10 +50,13 @@ function calcShares(){   // shares of land, measured on the same pixels and with
   for(i=0;i<sh.length;i++) sh[i]/=lt||1; clim.good=good/(lt||1);
 }
 var layerSave=0;
-function saveLayersSoon(){ clearTimeout(layerSave); layerSave=setTimeout(function(){ idbPut("bio",bioOv.buffer.slice(0)); idbPut("dp",dP.buffer.slice(0)); idbPut("mistp",mistP.buffer.slice(0)); },5000); }
+function saveLayersSoon(){ clearTimeout(layerSave); layerSave=setTimeout(function(){ idbPut("bio",bioOv.buffer.slice(0)); idbPut("dp",dP.buffer.slice(0)); idbPut("mistp",mistP.buffer.slice(0)); idbPut("unk",unkP.buffer.slice(0)); },5000); }
 var layerStash=null;   // what clearLayers wiped, kept for Undo
-function clearLayers(){ layerStash=(anySet(bioOv)||anySet(dP)||mistPainted())?{bio:new Uint8Array(bioOv),dp:new Float32Array(dP),mist:new Uint8Array(mistP)}:null; mistAny=false; bioOv.fill(0); dP.fill(0); mistP.fill(128); if(gView) gView.setMist(mistP); if(gView) gView.setBio(bioOv); applyRain(); calcShares(); saveLayersSoon(); }
+function clearLayers(all){   // all: a new world is coming, so the unknown areas go too
+  layerStash=(anySet(bioOv)||anySet(dP)||mistPainted()||(all&&unkAny))?{bio:new Uint8Array(bioOv),dp:new Float32Array(dP),mist:new Uint8Array(mistP),unk:all?new Uint8Array(unkP):null}:null; mistAny=false;
+  if(all){ unkP.fill(0); unkAny=false; if(gView) gView.setUnk(unkP); } bioOv.fill(0); dP.fill(0); mistP.fill(128); if(gView) gView.setMist(mistP); if(gView) gView.setBio(bioOv); applyRain(); calcShares(); saveLayersSoon(); }
 function undoLayer(u){
+  if(u.kind==="unknown"){ u.rows.forEach(function(r,y){ unkP.set(r,y*MW); }); unkPainted(); if(gView) gView.setUnk(unkP); saveLayersSoon(); render(true); return; }
   if(u.kind==="mist"){ u.rows.forEach(function(r,y){ mistP.set(r,y*MW*2); }); if(gView) gView.setMist(mistP); saveLayersSoon(); render(true); return; }
   if(u.kind==="biome"){ u.rows.forEach(function(r,y){ bioOv.set(r,y*TW); }); if(gView) gView.setBio(bioOv); }
   else { u.rows.forEach(function(r,y){ dP.set(r,y*CW); }); applyRain(); }
@@ -63,11 +72,13 @@ function syncPaint(){
   $("toolbar").dataset.mode=S.pmode; $("pMode").value=S.pmode; $("pBio").value=String(S.pbio);
   ["rWet","rDry","rReset"].forEach(function(id){ var el=$(id); el.setAttribute("aria-pressed",el.dataset.rtool===S.prain?"true":"false"); });
   ["mAdd","mRemove","mStorm","mCalm","mReset"].forEach(function(id){ var el=$(id); el.setAttribute("aria-pressed",el.dataset.mtool===S.pmist?"true":"false"); });
+  ["uHide","uShow"].forEach(function(id){ var el=$(id); el.setAttribute("aria-pressed",el.dataset.utool===(S.punk||"hide")?"true":"false"); });
   $("layerNote").textContent="";
 }
+["uHide","uShow"].forEach(function(id){ $(id).addEventListener("click",function(){ S.punk=this.dataset.utool; syncPaint(); }); });
 $("pMode").addEventListener("change",function(){ S.pmode=this.value; syncPaint();
   if(S.pmode==="mist"){ if(S.view!=="elev"&&S.view!=="sat"&&S.view!=="biome") setView("sat"); }
-  else if(S.pmode!=="terrain"){ if(!clim) say("Simulate the climate first. Painted biomes and rainfall sit on top of it."); else setView(S.pmode==="biome"?"biome":"rain"); } });
+  else if(S.pmode!=="terrain"&&S.pmode!=="unknown"){ if(!clim) say("Simulate the climate first. Painted biomes and rainfall sit on top of it."); else setView(S.pmode==="biome"?"biome":"rain"); } });
 ["mAdd","mRemove","mStorm","mCalm","mReset"].forEach(function(id){ $(id).addEventListener("click",function(){ S.pmist=this.dataset.mtool; syncPaint(); }); });
 $("pBio").addEventListener("change",function(){ S.pbio=+this.value; syncPaint(); });
 ["rWet","rDry","rReset"].forEach(function(id){ $(id).addEventListener("click",function(){ S.prain=this.dataset.rtool; syncPaint(); }); });
@@ -85,7 +96,7 @@ function fmtLL(p){ return Math.abs(p.lat).toFixed(1)+"°"+(p.lat>=0?"N":"S")+", 
 function buildPins(){
   var gp=$("gPins"), fp=$("fPins"), ul=$("pinList"); gp.innerHTML=""; fp.innerHTML=""; ul.innerHTML=""; gPinEls=[]; fPinEls=[];
   S.pins.forEach(function(p,i){
-    [gp,fp].forEach(function(layer,k){ var b=document.createElement("button"); b.type="button"; b.className="pin"+(i===pinSel?" sel":""); b.setAttribute("aria-label",p.name);
+    [gp,fp].forEach(function(layer,k){ var b=document.createElement("button"); b.type="button"; b.className="pin"+(i===pinSel?" sel":""); b.setAttribute("aria-label",p.name); if(p.color) b.style.setProperty("--pc",p.color); b.style.setProperty("--ps",p.size||1);
       var d=document.createElement("span"); d.className="dot"; b.appendChild(d); var t=document.createElement("span"); t.className="lbl"; t.textContent=p.name; b.appendChild(t);
       b.addEventListener("click",function(ev){ ev.stopPropagation(); if(!pinMode) selectPin(i,k===1); }); layer.appendChild(b); (k?fPinEls:gPinEls).push(b); });
     var li=document.createElement("li"), lb=document.createElement("button"); lb.type="button"; lb.className=i===pinSel?"sel":""; lb.textContent=p.name; lb.addEventListener("click",function(){ selectPin(i,true); }); li.appendChild(lb); ul.appendChild(li);
@@ -101,9 +112,11 @@ function placePins(){
 function showPin(){
   var p=S.pins[pinSel]; $("pinBox").hidden=!p; if(!p) return;
   $("pnName").value=p.name; $("pnNote").value=p.note||""; $("pnFile").value=p.file||""; $("pnPos").textContent=fmtLL(p);
+  $("pnCol").value=p.color||"#e9b949"; $("pnSize").value=p.size||1; $("pnSizeV").textContent=(+(p.size||1)).toFixed(1)+"×"; $("pnInfo").checked=p.info!==false;
+  $("pnNote").readOnly=VIEWER||!!p.synced; $("pnNote").title=p.synced?"Filled from the Obsidian note. Edit the note to change it.":"";
   var a=$("pnLink"); a.href="obsidian://open?vault="+encodeURIComponent(S.vault)+"&file="+encodeURIComponent(p.file||p.name); $("pnUrl").textContent=a.href;
 }
-function selectPin(i,centre){ pinSel=i; var p=S.pins[i]; if(p&&centre){ view.lon=p.lon; view.lat=Math.max(-89,Math.min(89,p.lat)); } buildPins(); showPin(); render(); }
+function selectPin(i,centre){ pinSel=i; var p=S.pins[i]; if(p&&centre){ view.lon=p.lon; view.lat=Math.max(-89,Math.min(89,p.lat)); } buildPins(); showPin(); render(); if(p) showInfo({lat:p.lat,lon:p.lon},i); }
 function setPinMode(m){ pinMode=m; $("pinAdd").setAttribute("aria-pressed",m==="add"?"true":"false"); $("pnMove").setAttribute("aria-pressed",m==="move"?"true":"false");
   if(m&&dragPaint){ dragPaint=false; applyDrag(); }
   if(m) say(m==="add"?"Click the globe or the flat map to place the new pin.":"Click the globe or the flat map to move this pin."); }
@@ -113,12 +126,48 @@ function pinAt(ll){
 }
 $("pinAdd").addEventListener("click",function(){ setPinMode(pinMode==="add"?"":"add"); });
 $("pnMove").addEventListener("click",function(){ setPinMode(pinMode==="move"?"":"move"); });
-$("pnDel").addEventListener("click",function(){ if(!S.pins[pinSel]) return; S.pins.splice(pinSel,1); pinSel=-1; setPinMode(""); saveSettings(); buildPins(); showPin(); render(); });
-["pnName","pnNote","pnFile"].forEach(function(id){ $(id).addEventListener("input",function(){ var p=S.pins[pinSel]; if(!p) return; p.name=$("pnName").value; p.note=$("pnNote").value; p.file=$("pnFile").value; saveSettings(); buildPins(); showPin(); render(); }); });
+$("pnDel").addEventListener("click",function(){ if(!S.pins[pinSel]) return; hideInfo(); S.pins.splice(pinSel,1); pinSel=-1; setPinMode(""); saveSettings(); buildPins(); showPin(); render(); });
+["pnName","pnNote","pnFile"].forEach(function(id){ $(id).addEventListener("input",function(){ var p=S.pins[pinSel]; if(!p) return; p.name=$("pnName").value; if(!p.synced) p.note=$("pnNote").value; p.file=$("pnFile").value; saveSettings(); buildPins(); showPin(); render(); if(infoPin===pinSel) showInfo(infoLL,pinSel); if(id==="pnFile") syncSoon(); }); });
+$("pnCol").addEventListener("input",function(){ var p=S.pins[pinSel]; if(!p) return; p.color=this.value; saveSettings(); buildPins(); render(); });
+$("pnSize").addEventListener("input",function(){ var p=S.pins[pinSel]; if(!p) return; p.size=+this.value; $("pnSizeV").textContent=p.size.toFixed(1)+"×"; saveSettings(); buildPins(); render(); });
+$("pnInfo").addEventListener("change",function(){ var p=S.pins[pinSel]; if(!p) return; p.info=this.checked; saveSettings(); if(infoPin===pinSel) showInfo(infoLL,pinSel); });
 $("vault").addEventListener("input",function(){ S.vault=this.value; saveSettings(); showPin(); });
 
+/* ---------- Descriptions kept in step with the Obsidian notes the pins name ----------
+   The vault's folder is chosen once. Where the browser lets the page keep hold of the folder, the notes are read again every time the window is returned to and a few times a minute; otherwise they are read once each time the folder is chosen. */
+var vaultDir=null, vaultMap=null, syncT=0;
+function noteText(md){
+  md=md.replace(/^\uFEFF?---\r?\n[\s\S]*?\r?\n---\r?\n?/,"").replace(/```[\s\S]*?```/g,"").replace(/%%[\s\S]*?%%/g,"").replace(/!\[\[[^\]]*\]\]/g,"").replace(/!\[[^\]]*\]\([^)]*\)/g,"");
+  md=md.replace(/^\s*#\s+[^\n]*\n+/,"");   // the note's own title line: the pin already shows its name
+  md=md.replace(/\[\[(?:[^\]|]*\|)?([^\]]*)\]\]/g,"$1").replace(/\[([^\]]*)\]\([^)]*\)/g,"$1").replace(/^#{1,6}\s*/gm,"").replace(/^>\s?/gm,"").replace(/\*\*|__|`/g,"").replace(/(^|\s)\*(\S[^*\n]*)\*/g,"$1$2");
+  md=md.replace(/\r/g,"").replace(/\n{3,}/g,"\n\n").trim(); return md.length>1500?md.slice(0,1500).replace(/\s+\S*$/,"")+"…":md; }
+function noteKey(t){ return String(t||"").replace(/\\/g,"/").split("/").pop().replace(/\.md$/i,"").trim().toLowerCase(); }
+function walkVault(dir,map,depth){ var it=dir.entries();
+  function step(){ return it.next().then(function(r){ if(r.done) return; var name=r.value[0], hd=r.value[1], next;
+    if(hd.kind==="directory"){ next=(name.charAt(0)==="."||depth>8)?null:walkVault(hd,map,depth+1); } else if(/\.md$/i.test(name)){ var k=noteKey(name); if(!map[k]) map[k]=hd; }
+    return Promise.resolve(next).then(step); }); }
+  return step(); }
+function vaultSay(t){ var el=$("vaultNote"); el.hidden=!t; el.textContent=t||""; }
+function syncNotes(quiet){
+  if(!vaultMap) return Promise.resolve(); var want=S.pins.filter(function(p){ return vaultMap[noteKey(p.file||p.name)]; }), hit=0, changed=false;
+  return Promise.all(S.pins.map(function(p){ var f=vaultMap[noteKey(p.file||p.name)]; if(!f){ if(p.synced){ p.synced=false; changed=true; } return null; }
+    return Promise.resolve(f.getFile?f.getFile():f).then(function(file){ return file.text(); }).then(function(md){ var t=noteText(md); hit++; if(p.note!==t||!p.synced){ if(!changed&&!quiet) setSnap(""); p.note=t; p.synced=true; changed=true; } },function(){}); })).then(function(){
+    if(changed){ saveSettings(); showPin(); if(infoPin>=0) showInfo(infoLL,infoPin); }
+    if(!quiet||changed) vaultSay(hit+" of "+S.pins.length+" pin"+(S.pins.length===1?"":"s")+" matched a note"+(vaultDir?"; kept up to date while this page is open":"; press again to refresh")); });
+}
+function syncSoon(){ clearTimeout(syncT); syncT=setTimeout(function(){ if(vaultDir) rewalk(true); else syncNotes(true); },700); }
+function rewalk(quiet){ if(!vaultDir) return Promise.resolve(); var m={}; return walkVault(vaultDir,m,0).then(function(){ vaultMap=m; return syncNotes(quiet); }).catch(function(){ vaultDir=null; vaultSay("The vault folder can no longer be read. Choose it again."); }); }
+$("vaultLink").addEventListener("click",function(){
+  if(window.showDirectoryPicker){ var pr; try{ pr=window.showDirectoryPicker({id:"worldsphere-vault",mode:"read"}); }catch(e){ pr=null; }
+    if(pr){ pr.then(function(dir){ vaultDir=dir; if(!S.vault||S.vault==="Erda"){ S.vault=dir.name; $("vault").value=S.vault; saveSettings(); } return rewalk(false); },function(e){ if(e&&e.name==="AbortError") return; $("vaultPick").click(); }); return; } }
+  $("vaultPick").click(); });
+$("vaultPick").addEventListener("change",function(){ var m={}, fl=this.files||[]; for(var i=0;i<fl.length;i++){ var f=fl[i], rel=f.webkitRelativePath||f.name; if(!/\.md$/i.test(f.name)||/(^|\/)\.[^\/]+\//.test(rel)) continue; var k=noteKey(f.name); if(!m[k]) m[k]=f; }
+  this.value=""; vaultDir=null; vaultMap=m; syncNotes(false); });
+window.addEventListener("focus",function(){ if(vaultDir) rewalk(true); });
+setInterval(function(){ if(vaultDir&&document.visibilityState==="visible") syncNotes(true); },20000);
+
 /* ---------- Click a point: everything known about it ---------- */
-var infoLL=null;
+var infoLL=null, infoPin=-1;
 function infoRows(ll){
   var x=Math.min(TW-1,Math.max(0,Math.floor((ll.lon/360+0.5)*TW))), y=Math.min(TH-1,Math.max(0,Math.floor((0.5-ll.lat/180)*TH))), i=y*TW+x, e=h[i]-S.sea, land=e>=0, rows=[];
   rows.push(["Position",fmtLL(ll)]);
@@ -143,12 +192,16 @@ function infoRows(ll){
   }
   return rows;
 }
-function showInfo(ll){
-  infoLL=ll; var el=$("info"), dl=$("infoRows"); dl.innerHTML="";
-  infoRows(ll).forEach(function(r){ var dt=document.createElement("dt"), dd=document.createElement("dd"); dt.textContent=r[0]; dd.textContent=r[1]; dl.appendChild(dt); dl.appendChild(dd); });
+function showInfo(ll,pi){   // pi: the pin this pop-up is for, if any
+  infoLL=ll; var el=$("info"), dl=$("infoRows"), p=typeof pi==="number"?S.pins[pi]:null; dl.innerHTML=""; infoPin=p?pi:-1;
+  $("infoHead").hidden=!p; $("infoPin").hidden=!!p||VIEWER; $("infoEdit").hidden=!p||VIEWER;
+  if(p){ $("infoName").textContent=p.name; $("infoNote").textContent=p.note||""; var a=$("infoLink"); a.hidden=VIEWER||!(S.vault&&(p.file||p.name)); a.href="obsidian://open?vault="+encodeURIComponent(S.vault)+"&file="+encodeURIComponent(p.file||p.name); }
+  var rows=(VIEWER&&unkAt(ll.lat,ll.lon))?[["Position",fmtLL(ll)],["Unknown","This part of the world has not been revealed"]]:infoRows(ll);
+  if(p&&p.info===false) rows=[];
+  rows.forEach(function(r){ var dt=document.createElement("dt"), dd=document.createElement("dd"); dt.textContent=r[0]; dd.textContent=r[1]; dl.appendChild(dt); dl.appendChild(dd); });
   el.hidden=false; $("infoDot").hidden=false; placeInfo();
 }
-function hideInfo(){ infoLL=null; $("info").hidden=true; $("infoDot").hidden=true; }
+function hideInfo(){ infoPin=-1; infoLL=null; $("info").hidden=true; $("infoDot").hidden=true; }
 function placeInfo(){
   if(!infoLL) return; var q=proj(infoLL.lat,infoLL.lon,geom()), el=$("info"), dot=$("infoDot"), W=gWrap.clientWidth, H=gWrap.clientHeight;
   dot.style.display=q.vis?"":"none"; dot.style.transform="translate("+q.x.toFixed(1)+"px,"+q.y.toFixed(1)+"px)";
@@ -156,6 +209,8 @@ function placeInfo(){
   el.style.transform="translate("+px.toFixed(0)+"px,"+py.toFixed(0)+"px)";
 }
 $("infoClose").addEventListener("click",hideInfo);
+$("infoEdit").addEventListener("click",function(){ var b=$("pinBox"); if(b&&!b.hidden){ b.scrollIntoView({block:"center",behavior:"smooth"}); $("pnName").focus(); } });
+$("infoLink").addEventListener("click",function(ev){ if(desk){ ev.preventDefault(); desk.openExternal(this.href); } });
 $("infoPin").addEventListener("click",function(){ if(!infoLL) return; var ll=infoLL; hideInfo(); pinMode="add"; pinAt(ll); });
 window.addEventListener("keydown",function(ev){ if(ev.key==="Escape"){ if(pinMode) setPinMode(""); else if(infoLL){ hideInfo(); } } });
 
@@ -199,11 +254,12 @@ function findExtreme(mx){
   if(v!=="elev"&&!clim) return;
   if(v==="jan"||v==="jul"||v==="cur"){
     for(y=2;y<CH-2;y++) for(x=0;x<CW;x++){ i=y*CW+x; if(v==="cur"){ if(clim.land[i]>=0.5) continue; val=Math.hypot(clim.cur.u[i],clim.cur.v[i]); } else val=Math.hypot(clim[v].u[i],clim[v].v[i]);
+      if(VIEWER&&unkAny&&unkP[(y*2+1)*MW+x*2+1]>127) continue;
       if(mx?val>best:val<best){ best=val; bx=x*4+2; by=y*4+2; } }
     txt=v==="cur"?(best<0.08?"still water":"strength "+best.toFixed(2)):(best<0.08?"calm":best<0.3?"light wind":best<0.7?"moderate wind":best<1.1?"strong wind":"gale-force wind");
   } else {
     if(v!=="elev") for(i=0;i<N;i+=97) if(h[i]>=S.sea){ anyLand=true; break; }
-    for(y=2;y<TH-2;y+=2){ var row=y*TW, crow=(y>>2)*CW; for(x=0;x<TW;x+=2){ i=row+x; var e=h[i]-S.sea;
+    for(y=2;y<TH-2;y+=2){ var row=y*TW, crow=(y>>2)*CW; for(x=0;x<TW;x+=2){ i=row+x; var e=h[i]-S.sea; if(VIEWER&&unkAny&&unkP[(y>>1)*MW+(x>>1)]>127) continue;
       if(v==="elev") val=e; else { if(anyLand&&e<0) continue; var ci=crow+(x>>2), T=clim.T[ci]-65*Math.max(e,0);
         if(v==="temp") val=T; else if(v==="rain") val=clim.P[ci]; else { if(e<0) continue; var sl=Math.hypot(h[row+(x+1)%TW]-h[row+(x+TW-1)%TW],h[i-TW]-h[i+TW])/2; val=bioOv[i]-1>=NATURAL?0:habScore(T,clim.amp[ci],clim.P[ci],e,sl,rivData?rivData[i]/255:0,1-clim.cont[ci]); } }
       if(mx?val>best:val<best){ best=val; bx=x; by=y; } } }
@@ -222,7 +278,7 @@ if(VIEWER){ (function(){
   document.title="Worldsphere Viewer"; var h1=document.querySelector("h1"); if(h1) h1.textContent="Worldsphere Viewer"; var tg=document.querySelector(".tag"); if(tg) tg.textContent="";
   var hide={"Generate a world":1,"Sea level":1,"Erode":1,"Climate":1,"Edit by hand":1,"Satellite colours":1}, off=false, side=$("saveH").closest("aside");
   Array.prototype.forEach.call(side.children,function(el){ if(el.tagName==="H2") off=!!hide[el.textContent.trim()]; if(off) el.hidden=true; if(off) el.style.display="none"; });
-  ["saveH","expH","blank","infoPin","pnMove","pnDel","pinAdd"].forEach(function(id){ var el=$(id); if(el) el.style.display="none"; });
+  ["saveH","expH","blank","infoPin","pnMove","pnDel","pinAdd","pubH","pubBox","vaultRow","vaultNote","pinBox"].forEach(function(id){ var el=$(id); if(el) el.style.display="none"; });
   var dsw=document.querySelector(".dragsw"); dsw.querySelector("span").style.display="none"; dsw.querySelector(".segc").style.display="none";
   $("vault").closest(".row").style.display="none"; $("pnFile").closest(".f").style.display="none"; $("pnName").readOnly=true; $("pnNote").readOnly=true;
   var lb=$("loadH").parentNode; lb.firstChild.textContent="Open world file";
