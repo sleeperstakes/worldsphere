@@ -45,10 +45,15 @@ $("riv").addEventListener("change",function(){ S.riv=this.checked; render(true);
 
 /* ---------- Erosion: rivers carve valleys back from the coast ---------- */
 var hasRivers=false, rivData=null;
-function erode(){
-  if(generating) return;
+var eroBase=null, eroRev=-1;   // the land as it was before the last whole-world erosion, for Redo erosion
+function syncEro(){ var el=$("eRedo"); if(el) el.disabled=generating||!eroBase||eroRev!==hRev; }
+function erode(opts){
+  if(generating) return; opts=opts&&opts.mask||opts&&opts.redo?opts:{};
+  if(opts.redo&&(!eroBase||eroRev!==hRev)) return;
+  var h0, mask=opts.mask||null, riv0=rivData;
+  if(opts.redo){ pushUndo({full:h,sea:S.sea,riv:rivData}); h0=eroBase.h; h=new Float32Array(h0); }   // back to the land before the last erosion, then erode afresh
+  else { h0=new Float32Array(h); pushUndo({full:h0,sea:S.sea,riv:rivData}); }
   var iters=S.ero.it, sea=S.sea, st0=new Uint8Array(N), st=new Uint8Array(N), heap=new Int32Array(N+1), stack=new Int32Array(N), rec=new Int32Array(N), A=new Float32Array(N), coast=[], jit=new Float32Array(4096), i,x,y, sp=0, t0=performance.now();
-  pushUndo({full:new Float32Array(h),sea:S.sea});
   for(i=0;i<4096;i++) jit[i]=0.7+0.6*Math.random();
   for(i=0;i<N;i++) if(h[i]<sea) st0[i]=2;
   for(y=0;y<TH;y++) for(x=0;x<TW;x++){ i=y*TW+x; if(st0[i]!==2) continue;
@@ -83,13 +88,15 @@ function erode(){
     for(k=0;k<sp;k++){ var c=stack[k], y=(c/TW)|0, x=c-y*TW; if(y<1||y>TH-2) continue;
       h[c]=0.88*src[c]+0.03*(src[y*TW+(x+1)%TW]+src[y*TW+(x+TW-1)%TW]+src[c-TW]+src[c+TW]); if(h[c]<sea) h[c]=sea+1e-5;
       if(A[c]>50){ var v=(Math.log(A[c])-la)/(lb-la); riv[c]=Math.round(255*(0.3+0.7*(v>1?1:v))); } }
+    if(mask){ for(k=0;k<N;k++){ var mk=mask[k]/255; h[k]=h0[k]+(h[k]-h0[k])*mk; riv[k]=mk>0.02?Math.round(riv[k]*Math.min(1,mk*2)):(riv0?riv0[k]:0); } }   // keep the change only where the brush went
     if(gView) gView.setRivers(riv); rivData=riv; hasRivers=true; $("riv").disabled=false; $("riv").checked=true; S.riv=true; idbPut("riv",riv.buffer.slice(0));
-    generating=false; busyUi("eProg"); pushHeight(); changed(); legend(); render(true);
-    say("Erosion finished in "+((performance.now()-t0)/1000).toFixed(1)+" s");
+    generating=false; busyUi("eProg"); pushHeight(); changed(); if(mask) eroBase=null; else { eroBase={h:h0}; eroRev=hRev; } syncEro(); legend(); render(true);
+    say((mask?"Brushed area eroded in ":"Erosion finished in ")+((performance.now()-t0)/1000).toFixed(1)+" s");
   })();
 }
-function busyUi(id,p){ var el=$(id); el.hidden=p===undefined; if(p!==undefined) el.firstElementChild.style.width=Math.round(p*100)+"%"; $("eGo").disabled=generating; $("cGo").disabled=generating; }
-$("eGo").addEventListener("click",erode);
+function busyUi(id,p){ var el=$(id); el.hidden=p===undefined; if(p!==undefined) el.firstElementChild.style.width=Math.round(p*100)+"%"; $("eGo").disabled=generating; $("cGo").disabled=generating; syncEro(); }
+$("eGo").addEventListener("click",function(){ erode(); });
+$("eRedo").addEventListener("click",function(){ erode({redo:true}); });
 $("eIt").addEventListener("input",function(){ S.ero.it=+this.value; syncSim(); saveSettings(); });
 
 /* ---------- Climate: temperature, winds, currents, rainfall. Worked out on a 512 by 256 grid. ---------- */

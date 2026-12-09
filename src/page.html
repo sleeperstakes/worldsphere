@@ -24,6 +24,13 @@
 html,body{height:100%;margin:0}
 #loading{position:fixed;inset:0;z-index:1000;background:var(--void);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;transition:opacity .45s ease}
 #loading.gone{opacity:0;pointer-events:none}
+#busy{position:fixed;inset:0;z-index:900;background:rgba(8,9,18,.78);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px}
+#busy[hidden]{display:none}
+#busy .ldMsg{opacity:.9;font-size:14px}
+.gUndo{display:inline-flex;align-items:center;gap:5px;margin-left:4px}
+.expPrev{position:relative;margin:8px 0 2px;border:1px solid var(--line);border-radius:6px;overflow:hidden;background:repeating-conic-gradient(#1b1d30 0% 25%,#141627 0% 50%) 50%/16px 16px;line-height:0;text-align:center}
+.expPrev canvas{max-width:100%;height:auto}
+.expPrev span{position:absolute;left:6px;bottom:5px;font-size:11px;line-height:1.2;padding:2px 6px;border-radius:4px;background:rgba(8,9,18,.72);color:var(--text)}
 .ldPlanet{width:74px;height:74px;border-radius:50%;position:relative;background:radial-gradient(circle at 34% 30%,#6fa3e8,#24508f 55%,#0d2146);box-shadow:0 0 26px rgba(90,150,255,.35);margin-bottom:8px}
 .ldPlanet i{position:absolute;inset:-14px;border-radius:50%;border:2px solid transparent;border-top-color:#e9b949;border-right-color:rgba(233,185,73,.35);animation:ldSpin 1.1s linear infinite;will-change:transform}
 .ldName{font-family:var(--display);font-size:24px;letter-spacing:.03em;color:var(--text)}
@@ -154,6 +161,7 @@ select{background:var(--raised);border:1px solid var(--line);border-radius:6px;p
 </style>
 </head>
 <body>
+<div id="busy" role="status" aria-live="polite" hidden><div class="ldPlanet"><i></i></div><div class="ldMsg" id="busyMsg"></div></div>
 <div id="loading" role="status" aria-live="polite"><div class="ldPlanet"><i></i></div><div class="ldName">Worldsphere</div><div class="ldMsg">Building the world…</div></div>
 <header class="bar">
   <h1>Worldsphere Maker</h1>
@@ -168,6 +176,7 @@ select{background:var(--raised);border:1px solid var(--line);border-radius:6px;p
       <div class="segc"><button id="dTurn" aria-pressed="true">Turn</button><button id="dPaint" aria-pressed="false">Paint</button></div>
       <label for="viewG">View</label>
       <select id="viewG" aria-label="View shown on the globe"></select>
+      <button class="undoBtn gUndo" disabled title="Undo the last change (Ctrl+Z)"><svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><path d="M6 3 2.5 6.5 6 10M3 6.5h6.2a3.8 3.8 0 0 1 0 7.6H7" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg> Undo</button>
     </div>
     <div class="toolbar" id="toolbar" role="group" aria-label="Brush" data-mode="terrain" hidden>
       <label for="pMode">Paint</label>
@@ -177,6 +186,7 @@ select{background:var(--raised);border:1px solid var(--line);border-radius:6px;p
       <button class="m-terrain" id="tSmooth" data-tool="smooth" aria-pressed="false">Smooth</button>
       <button class="m-terrain" id="tFlatten" data-tool="flatten" aria-pressed="false">Flatten</button>
       <button class="m-terrain" id="tCrater" data-tool="crater" aria-pressed="false">Crater</button>
+      <button class="m-terrain" id="tErode" data-tool="erode" aria-pressed="false">Erode</button>
       <p class="small m-terrain" id="toolNote"></p>
       <select class="m-biome" id="pBio" aria-label="Biome to paint"></select>
       <button class="m-rain" id="rWet" data-rtool="wet" aria-pressed="true">Wetter</button>
@@ -256,7 +266,7 @@ select{background:var(--raised);border:1px solid var(--line);border-radius:6px;p
     <h2>Erode</h2>
     <div class="box">
       <div class="row"><label for="eIt">Amount</label><input id="eIt" type="range" min="2" max="14" step="1"><span class="val" id="eItV"></span></div>
-      <div class="btns"><button id="eGo" class="primary">Erode and trace rivers</button></div>
+      <div class="btns"><button id="eGo" class="primary">Erode and trace rivers</button><button id="eRedo" disabled title="Take the last erosion back, then erode again with the amount set now, so erosion does not pile up">Redo erosion</button></div>
       <div class="prog" id="eProg" hidden><i></i></div>
     </div>
 
@@ -304,6 +314,7 @@ select{background:var(--raised);border:1px solid var(--line);border-radius:6px;p
       <div class="row"><label for="expMode">Show</label><select id="expMode" style="flex:1;min-width:0"></select></div>
       <div class="row"><label for="expProj">Projection</label><select id="expProj" style="flex:1;min-width:0"></select></div>
       <label class="chk"><input id="expCentre" type="checkbox"> Centre the whole map on the globe's view</label>
+      <div class="expPrev"><canvas id="expPrev" width="320" height="160" role="img" aria-label="Preview of the exported picture"></canvas><span id="expPrevNote"></span></div>
       <div class="btns"><button id="expMap">Export whole map</button><button id="expH">Export height map</button><button id="expOrb" title="A picture from low orbit above the middle of the globe, looking towards the top of the screen">Picture from orbit</button></div>
       <div class="btns"><button id="selArea" aria-pressed="false">Select area</button><button id="expArea" disabled>Export area</button><button id="selClear" disabled>Clear</button></div>
       <p class="small" id="selNote" hidden></p>
@@ -646,14 +657,14 @@ function makeView(canvas){
         bakeClouds(out&&view.zoom<0.99?1024:2048, out?0:0.5-view.lat/180-a, out?1:0.5-view.lat/180+a); }
       gl.bindFramebuffer(gl.FRAMEBUFFER,null); use(P0); uniforms(0,w,hh,(radCss||1)*dpr); gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
     },
-    flatPixels:function(w,hh,proj,lon0){   // the flat map at any size and in any projection, for exporting
+    flatPixels:function(w,hh,proj,lon0,fast){   // the flat map at any size and in any projection, for exporting
       if(w>gl.getParameter(gl.MAX_TEXTURE_SIZE)) return null;
       if(!fbo){ fbo=gl.createFramebuffer(); ftex=gl.createTexture(); }
       gl.bindFramebuffer(gl.FRAMEBUFFER,fbo); gl.activeTexture(gl.TEXTURE5); gl.bindTexture(gl.TEXTURE_2D,ftex);
       gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,w,hh,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
       gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);
       gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,ftex,0); fw=0; fh=0;
-      var px=new Uint8ClampedArray(w*hh*4), PX=((S.mistAt!=null||mistAny)&&exportProg())||P0; if(!fin(PX,true)) return null; use(PX); uniforms(1,w,hh,1); gl.uniform1f(U.uProj,proj||0); gl.uniform1f(U.uLon0,(lon0||0)*RAD); gl.clearColor(0,0,0,0); gl.clear(gl.COLOR_BUFFER_BIT); gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
+      var px=new Uint8ClampedArray(w*hh*4), PX=(!fast&&(S.mistAt!=null||mistAny)&&exportProg())||P0; if(!fin(PX,true)) return null; use(PX); uniforms(1,w,hh,1); gl.uniform1f(U.uProj,proj||0); gl.uniform1f(U.uLon0,(lon0||0)*RAD); gl.clearColor(0,0,0,0); gl.clear(gl.COLOR_BUFFER_BIT); gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
       gl.readPixels(0,0,w,hh,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array(px.buffer)); gl.bindFramebuffer(gl.FRAMEBUFFER,null); return px;
     },
     horizonPixels:function(w,hh,o){   // a picture from low orbit above the middle of the globe's view, looking towards the planet's edge
@@ -718,7 +729,7 @@ function dirOf(ll){ var f=ll.lat*RAD,l=ll.lon*RAD,c=Math.cos(f); return [c*Math.
 
 var pending=false, flatDirty=true, flatLazy=false, lastFlat=0, lazyTimer=0;
 function render(flatToo){   // true: redraw the flat map now. "lazy": a few times a second at most
-  if(flatToo===true) flatDirty=true; else if(flatToo==="lazy") flatLazy=true;
+  if(flatToo===true){ flatDirty=true; prevSoon(); } else if(flatToo==="lazy") flatLazy=true;
   if(pending) return; pending=true;
   requestAnimationFrame(function(){
     pending=false;
@@ -757,6 +768,7 @@ function stamp(c,pressure){
       var dot=cl*sinLon[x]*c[0]+sl*c[1]+cl*cosLon[x]*c[2]; if(dot<cr) continue;
       var f=1-(1-dot)*invC; if(f<=0) continue; f*=f;
       var i=row+x, v=h[i];
+      if(tool==="erode"){ var mv=Math.round(Math.sqrt(f)*255*Math.min(1,str*2)); if(eroMask&&mv>eroMask[i]) eroMask[i]=mv; continue; }   // only marks where to erode; the work is done when the brush is lifted
       if(tool==="raise") v+=dH*f;
       else if(tool==="lower") v-=dH*f;
       else if(tool==="smooth"){ var xa=(x+ox)%TW, xb=(x+TW-ox)%TW, xe=(x+od)%TW, xd=(x+TW-od)%TW;
@@ -779,31 +791,47 @@ function strokeTo(c,pressure){
 }
 function sampleH(c){ var lat=Math.asin(c[1])/RAD, lon=Math.atan2(c[0],c[2])/RAD;
   return h[Math.min(TH-1,Math.max(0,Math.floor((0.5-lat/180)*TH)))*TW+Math.min(TW-1,Math.max(0,Math.floor((lon/360+0.5)*TW)))]; }
-function pushUndo(u){ undoStack.push(u); if(undoStack.length>12) undoStack.shift(); undoUi(); }
+function pushUndo(u){ undoStack.push(u); if(undoStack.length>16) undoStack.shift(); undoUi(); }
+/* Settings that change the world itself (sea level, hidden ocean, mist, colours, pins) are remembered as one small record each time one is touched. */
+function setSnap(id){ if(VIEWER) return; var t=performance.now(), last=undoStack[undoStack.length-1]; if(id&&last&&last.set&&last.id===id&&t-last.t<1500){ last.t=t; return; }
+  pushUndo({set:JSON.stringify({sea:S.sea,dry:S.dry,mistAt:S.mistAt,ltg:S.ltg,pal:S.pal,pins:S.pins,vault:S.vault}),id:id,t:t}); }
+function applySet(js){ var o=JSON.parse(js); S.sea=o.sea; S.dry=o.dry; S.mistAt=o.mistAt; S.ltg=o.ltg; S.pal=o.pal; S.pins=o.pins; S.vault=o.vault;
+  syncSea(); syncDry(); satCache=null; syncPal(); pinSel=-1; buildPins(); showPin(); $("vault").value=S.vault; if(clim){ calcShares(); legend(); } saveSettings(); render(true); }
+function capSet(ev){ var id=ev.target&&ev.target.id||""; if(id==="sea"||id==="dry"||id==="mist"||id==="ltg"||id==="vault"||id==="pnName"||id==="pnNote"||id==="pnFile"||id.indexOf("hue_")===0||id.indexOf("pc_")===0) setSnap(id); }
+document.addEventListener("input",capSet,true); document.addEventListener("change",capSet,true);
+document.addEventListener("click",function(ev){ var id=ev.target&&ev.target.id||""; if(id==="palReset"||id==="pnDel"||id.indexOf("pcr_")===0) setSnap(""); },true);
+function restoreLayers(L){ bioOv.set(L.bio); dP.set(L.dp); mistP.set(L.mist); mistPainted(); if(gView){ gView.setBio(bioOv); gView.setMist(mistP); } applyRain(); calcShares(); legend(); saveLayersSoon(); }
 function undo(){
   if(painting||generating) return;
   var u=undoStack.pop(); undoUi(); if(!u) return;
-  if(u.full){ h=u.full; if(typeof u.sea==="number"){ S.sea=u.sea; syncSea(); } pushHeight(); }
-  else if(u.kind==="biome"||u.kind==="rain"){ undoLayer(u); return; }
+  if(u.set){ applySet(u.set); say("Undone"); return; }
+  if(u.full){ h=u.full; if(typeof u.sea==="number"){ S.sea=u.sea; syncSea(); } if("riv" in u) setRiversFrom(u.riv); if(u.layers) restoreLayers(u.layers); pushHeight(); }
+  else if(u.layers){ restoreLayers(u.layers); render(true); say("Undone"); return; }
+  else if(u.kind&&u.kind!=="terrain"){ undoLayer(u); say("Undone"); return; }
   else{ var lo=TH, hi=-1; u.rows.forEach(function(r,y){ h.set(r,y*TW); if(y<lo)lo=y; if(y>hi)hi=y; }); if(hi>=0){ markDirty(0,lo,TW-1,hi); flushDirty(); } }
-  render(true); changed();
+  render(true); changed(); say("Undone");
 }
+var eroMask=null;
 function beginStroke(c,pressure){
   if(generating) return false;
   if(S.pmode!=="terrain"&&S.pmode!=="mist"&&!clim){ say("Simulate the climate first. Painted biomes and rainfall sit on top of it."); return false; }
-  stroke={rows:new Map(),kind:S.pmode}; pushUndo(stroke); flatTarget=sampleH(c); lastDir=null; painting=true; strokeTo(c,pressure); flushDirty(); render("lazy"); return true;
+  stroke={rows:new Map(),kind:S.pmode};
+  if(S.pmode==="terrain"&&S.brush.tool==="erode"){ eroMask=new Uint8Array(N); say("Brush over the land to erode, then let go"); } else { eroMask=null; pushUndo(stroke); }
+  flatTarget=sampleH(c); lastDir=null; painting=true; strokeTo(c,pressure); flushDirty(); render("lazy"); return true;
 }
 function endStroke(){
   if(!painting) return; var kind=stroke?stroke.kind:"terrain"; painting=false; stroke=null; lastDir=null;
+  if(eroMask){ var em=eroMask; eroMask=null; render(true); erode({mask:em}); return; }
   if(kind==="terrain") changed(); else { flushLayers(true); calcShares(); legend(); saveLayersSoon(); }
   render(true);
 }
 function pressureOf(ev){ return ev.pointerType==="pen" ? Math.max(0.05,ev.pressure||0.5) : 1; }
 function setRiversFrom(d){ if(d){ rivData=d; if(gView) gView.setRivers(d); hasRivers=true; $("riv").disabled=false; $("riv").checked=S.riv=true; idbPut("riv",d.buffer.slice(0)); } else { rivData=null; hasRivers=false; $("riv").checked=S.riv=false; $("riv").disabled=true; idbPut("riv",null); } }
-function replaceAll(arr,msg,sea){ pushUndo({full:h,sea:S.sea}); h=arr; if(typeof sea==="number"){ S.sea=sea; syncSea(); } pushHeight(); changed(); render(true); say(msg); }
+function replaceAll(arr,msg,sea){ pushUndo({full:h,sea:S.sea,riv:rivData,layers:layerStash}); layerStash=null; h=arr; if(typeof sea==="number"){ S.sea=sea; syncSea(); } pushHeight(); changed(); render(true); say(msg); }
 
 var statTimer=0, saveTimer=0;
-function changed(){ if(clim) $("climNote").textContent="The terrain has changed since the climate was simulated. Simulate again to bring it up to date."; clearTimeout(statTimer); statTimer=setTimeout(updateLand,150); clearTimeout(saveTimer); saveTimer=setTimeout(function(){ idbPut("h",h.buffer.slice(0)); },8000); }
+var hRev=0;
+function changed(){ hRev++; syncEro(); if(clim) $("climNote").textContent="The terrain has changed since the climate was simulated. Simulate again to bring it up to date."; clearTimeout(statTimer); statTimer=setTimeout(updateLand,150); clearTimeout(saveTimer); saveTimer=setTimeout(function(){ idbPut("h",h.buffer.slice(0)); },8000); }
 function updateLand(){
   var land=0, tot=0, hi=-2, x,y;
   for(y=0;y<TH;y+=2){ var cw=cosLat[y], row=y*TW, c=0; for(x=0;x<TW;x+=2){ var v=h[row+x]; if(v>=S.sea) c++; if(v>hi) hi=v; } land+=c*cw; tot+=(TW/2)*cw; }
@@ -821,7 +849,7 @@ function idbGet(key){ return idb().then(function(db){ return new Promise(functio
 /* ---------- 16-bit PNG in and out, with the settings in a text chunk ---------- */
 var crcT=(function(){ var t=new Uint32Array(256); for(var n=0;n<256;n++){ var c=n; for(var k=0;k<8;k++) c=c&1?0xEDB88320^(c>>>1):c>>>1; t[n]=c>>>0; } return t; })();
 function crc(buf){ var c=0xFFFFFFFF; for(var i=0;i<buf.length;i++) c=crcT[(c^buf[i])&255]^(c>>>8); return (c^0xFFFFFFFF)>>>0; }
-/* A world is saved as a zip holding one file, world.png. The save feature only allows certain file types, and a zip is not mistaken for a picture. */
+/* A world is one file: a 16-bit picture of the heights with everything else tucked inside it. Where any file name is allowed it is saved as .worldsphere; inside Claude only common file types may be saved, so there it is .worldsphere.png. Older saves were zips holding world.png and still open. */
 function zipOne(name,bytes){
   var nm=new TextEncoder().encode(name), c=crc(bytes), n=bytes.length, lh=new Uint8Array(30+nm.length), cd=new Uint8Array(46+nm.length), eo=new Uint8Array(22), a=new DataView(lh.buffer), b=new DataView(cd.buffer), e=new DataView(eo.buffer);
   a.setUint32(0,0x04034b50,true); a.setUint16(4,20,true); a.setUint16(8,0,true); a.setUint16(12,0x21,true); a.setUint32(14,c,true); a.setUint32(18,n,true); a.setUint32(22,n,true); a.setUint16(26,nm.length,true); lh.set(nm,30);
@@ -842,7 +870,7 @@ function inflate(bytes){ return new Response(new Blob([bytes]).stream().pipeThro
 function anySet(arr){ for(var i=0;i<arr.length;i++) if(arr[i]) return true; return false; }
 function encodePng16(plain){
   var raw=new Uint8Array(TH*(1+TW*2)), p=0, x,y;
-  for(y=0;y<TH;y++){ raw[p++]=0; for(x=0;x<TW;x++){ var v=Math.round((h[y*TW+x]+1)*32767.5); raw[p++]=v>>8; raw[p++]=v&255; } }
+  for(y=0;y<TH;y++){ raw[p++]=1; var pv=0; for(x=0;x<TW;x++){ var v=Math.round((h[y*TW+x]+1)*32767.5); raw[p++]=((v>>8)-(pv>>8))&255; raw[p++]=(v-pv)&255; pv=v; } }   // each height is stored as its step from the one before it, which packs far smaller
   return Promise.all([deflate(raw), !plain&&anySet(bioOv)?deflate(bioOv):null, !plain&&anySet(dP)?deflate(new Uint8Array(dP.buffer.slice(0))):null, !plain&&hasRivers&&rivData?deflate(rivData):null, !plain&&mistPainted()?deflate(mistP):null]).then(function(z){
     var ih=new Uint8Array(13), dv=new DataView(ih.buffer); dv.setUint32(0,TW); dv.setUint32(4,TH); ih[8]=16; ih[9]=0;
     var txt="worldsphere\0"+JSON.stringify({v:3,sea:S.sea,gen:S.gen,pins:S.pins,vault:S.vault,pal:S.pal,clim:S.clim,simd:!!clim,band:S.band,dry:S.dry,mistAt:S.mistAt,ltg:S.ltg,view:S.view}).replace(/[\u0080-\uffff]/g,function(ch){ return "\\u"+("000"+ch.charCodeAt(0).toString(16)).slice(-4); });
@@ -894,37 +922,58 @@ function saveFile(name,blob){
   var a=document.createElement("a"); a.href=URL.createObjectURL(blob); a.download=name; document.body.appendChild(a); a.click(); a.remove();
   setTimeout(function(){ URL.revokeObjectURL(a.href); },4000); say("Saved "+name+"."); return Promise.resolve();
 }
-$("saveH").addEventListener("click",function(){ say("Preparing the file."); encodePng16(false).then(function(blob){ return blob.arrayBuffer(); }).then(function(ab){ return (desk||!window.claude)?saveFile("world-"+S.gen.seed+".worldsphere",new Blob([ab])):saveFile("world-"+S.gen.seed+"-worldsphere.zip",zipOne("world.png",new Uint8Array(ab))); }).catch(function(){ say("This browser could not build the file."); }); });
-$("expH").addEventListener("click",function(){ say("Preparing the file."); encodePng16(true).then(function(blob){ return saveFile("world-"+S.gen.seed+"-height.png",blob); }).catch(function(){ say("This browser could not build the file."); }); });
+function withBusy(msg,fn){   // shows a waiting screen, lets it reach the display, then does the slow work
+  $("busyMsg").textContent=msg; $("busy").hidden=false; var done=function(){ $("busy").hidden=true; };
+  requestAnimationFrame(function(){ setTimeout(function(){ var r; try{ r=fn(); }catch(e){ r=null; say("This browser could not build the file."); } Promise.resolve(r).then(done,function(){ done(); say("This browser could not build the file."); }); },40); });
+}
+$("saveH").addEventListener("click",function(){ withBusy("Saving the world…",function(){ return encodePng16(false).then(function(blob){ saveFile("world-"+S.gen.seed+((desk||!window.claude)?".worldsphere":".worldsphere.png"),blob); }); }); });
+$("expH").addEventListener("click",function(){ withBusy("Building the height map…",function(){ return encodePng16(true).then(function(blob){ saveFile("world-"+S.gen.seed+"-height.png",blob); }); }); });
 /* ---------- Exporting pictures: the whole map in a chosen projection, or just a selected area, each in a chosen style ---------- */
 var PROJ=[[0,"Equirectangular",4096,2048],[1,"Mercator",3072,3072],[2,"Mollweide",4096,2048],[3,"Equal Earth",4096,1994],[4,"Two hemispheres",4096,2048],[5,"North and south polar",4096,2048]];
 PROJ.forEach(function(q,i){ var o=document.createElement("option"); o.value=i; o.textContent=q[1]; $("expProj").appendChild(o); });
 var EXPM=[["cur","What the map shows now"],["outline","Outline and rivers"],["elev","Elevation"],["sat","Satellite"],["biome","Biomes"],["temp","Temperature"],["rain","Rainfall"],["hab","Habitability"]];
 EXPM.forEach(function(q){ var o=document.createElement("option"); o.value=q[0]; o.textContent=q[1]; $("expMode").appendChild(o); });
 var sel=null, selMode=false, selStart=null, fSel=false, exporting=false;
-function exportPicture(area){
-  if(area&&!sel) return; var mode=$("expMode").value, keep={view:S.view,riv:S.riv,hi:S.hi};
-  if(mode!=="cur"&&mode!=="outline"&&mode!=="elev"&&mode!=="sat"&&!clim){ say("Simulate the climate first to export that."); return; }
-  say("Preparing the image.");
-  var pj=area?[6,"area"]:(PROJ[+$("expProj").value]||PROJ[0]), lon0=(!area&&$("expCentre").checked)?view.lon:0, w, hh, px;
+function buildPicture(area,maxW,maxH,fast){   // draws the export picture at up to the given size; fast: for the preview
+  var mode=$("expMode").value, keep={view:S.view,riv:S.riv,hi:S.hi}, was=exporting;
+  if(mode!=="cur"&&mode!=="outline"&&mode!=="elev"&&mode!=="sat"&&!clim) return {need:true};
+  var pj=area?[6,"area"]:(PROJ[+$("expProj").value]||PROJ[0]), lon0=(!area&&$("expCentre").checked)?view.lon:0, w, hh, px, k;
   if(area){ var asp=sel.dLon*Math.max(0.1,Math.cos((sel.latS+sel.dLat/2)*RAD))/sel.dLat; if(asp>=1){ w=4096; hh=Math.max(16,Math.round(4096/asp)); } else { hh=4096; w=Math.max(16,Math.round(4096*asp)); } }
   else { w=pj[2]; hh=pj[3]; }
+  if(maxW){ k=Math.min(maxW/w,maxH/hh,1); w=Math.max(8,Math.round(w*k)); hh=Math.max(8,Math.round(hh*k)); }
   exporting=true; if(mode!=="cur"){ S.view=mode; S.hi=-1; if(mode==="outline") S.riv=true; }
-  try{ px=gView.flatPixels(w,hh,pj[0],lon0); }catch(e){ px=null; } if(!px){ w=w>>1; hh=hh>>1; try{ px=gView.flatPixels(w,hh,pj[0],lon0); }catch(e2){ px=null; } }
-  S.view=keep.view; S.riv=keep.riv; S.hi=keep.hi; exporting=false; render(true);
-  if(!px){ say("This browser could not build the image."); return; }
-  var cv=document.createElement("canvas"); cv.width=w; cv.height=hh; cv.getContext("2d").putImageData(new ImageData(px,w,hh),0,0);
-  var nm="world-"+S.gen.seed+"-"+(mode==="cur"?S.view:mode)+(area?"-area":pj[0]?"-"+pj[1].toLowerCase().replace(/[^a-z]+/g,"-"):"")+".png";
-  cv.toBlob(function(blob){ if(!blob){ say("This browser could not build the image."); return; } saveFile(nm,blob); },"image/png");
+  try{ px=gView.flatPixels(w,hh,pj[0],lon0,fast); }catch(e){ px=null; } if(!px&&!fast){ w=w>>1; hh=hh>>1; try{ px=gView.flatPixels(w,hh,pj[0],lon0); }catch(e2){ px=null; } }
+  S.view=keep.view; S.riv=keep.riv; S.hi=keep.hi; exporting=was;
+  return {px:px,w:w,h:hh,name:"world-"+S.gen.seed+"-"+(mode==="cur"?S.view:mode)+(area?"-area":pj[0]?"-"+pj[1].toLowerCase().replace(/[^a-z]+/g,"-"):"")+".png"};
 }
+function toPng(px,w,hh){ var cv=document.createElement("canvas"); cv.width=w; cv.height=hh; cv.getContext("2d").putImageData(new ImageData(px,w,hh),0,0);
+  return new Promise(function(res,rej){ cv.toBlob(function(blob){ if(blob) res(blob); else rej(); },"image/png"); }); }
+function exportPicture(area){
+  if(area&&!sel) return; var mode=$("expMode").value;
+  if(mode!=="cur"&&mode!=="outline"&&mode!=="elev"&&mode!=="sat"&&!clim){ say("Simulate the climate first to export that."); return; }
+  withBusy(area?"Drawing the selected area…":"Drawing the map…",function(){
+    var r=buildPicture(area); render(true); if(!r.px){ say("This browser could not build the image."); return null; }
+    return toPng(r.px,r.w,r.h).then(function(blob){ saveFile(r.name,blob); }); });
+}
+var prevT=0;
+function prevSoon(){ clearTimeout(prevT); prevT=setTimeout(drawPrev,450); }
+function drawPrev(){   // a small copy of what Export will save, kept up to date
+  var cv=$("expPrev"); if(!cv||!gView||generating||painting||exporting||cv.getBoundingClientRect().bottom<0||cv.getBoundingClientRect().top>innerHeight) return;
+  var area=!!sel, r; try{ r=buildPicture(area,320,220,true); }catch(e){ r=null; }
+  var note=$("expPrevNote");
+  if(!r||r.need||!r.px){ note.textContent=r&&r.need?"Simulate the climate to see this view":""; var c0=cv.getContext("2d"); c0.clearRect(0,0,cv.width,cv.height); return; }
+  cv.width=r.w; cv.height=r.h; cv.getContext("2d").putImageData(new ImageData(r.px,r.w,r.h),0,0); note.textContent=area?"Preview: selected area":"Preview: whole map";
+}
+["expMode","expProj","expCentre"].forEach(function(id){ $(id).addEventListener("change",prevSoon); });
+(function(){ var sd=document.querySelector(".side"); if(sd) sd.addEventListener("scroll",prevSoon,{passive:true}); })();
 function exportOrbit(){   // a wide picture from low orbit: the planet's edge, the air glowing along it, cloud close enough to show its texture
-  say("Preparing the image."); var keep={view:S.view,band:S.band,hi:S.hi}, w=2560, hh=1440, px;
-  exporting=true; S.view="sat"; S.band=false; S.hi=-1;
-  try{ px=gView.horizonPixels(w,hh,{alt:0.14,roll:-10}); }catch(e){ px=null; } if(!px){ w=1280; hh=720; try{ px=gView.horizonPixels(w,hh,{alt:0.14,roll:-10}); }catch(e2){ px=null; } }
-  S.view=keep.view; S.band=keep.band; S.hi=keep.hi; exporting=false; render(true);
-  if(!px){ say("This browser could not build the image."); return; }
-  var cv=document.createElement("canvas"); cv.width=w; cv.height=hh; cv.getContext("2d").putImageData(new ImageData(px,w,hh),0,0);
-  cv.toBlob(function(blob){ if(!blob){ say("This browser could not build the image."); return; } saveFile("world-"+S.gen.seed+"-from-orbit.png",blob); },"image/png");
+  withBusy("Drawing the picture from orbit…",function(){
+    var keep={view:S.view,band:S.band,hi:S.hi}, w=2560, hh=1440, px;
+    exporting=true; S.view="sat"; S.band=false; S.hi=-1;
+    try{ px=gView.horizonPixels(w,hh,{alt:0.14,roll:-10}); }catch(e){ px=null; } if(!px){ w=1280; hh=720; try{ px=gView.horizonPixels(w,hh,{alt:0.14,roll:-10}); }catch(e2){ px=null; } }
+    S.view=keep.view; S.band=keep.band; S.hi=keep.hi; exporting=false; render(true);
+    if(!px){ say("This browser could not build the image."); return null; }
+    return toPng(px,w,hh).then(function(blob){ saveFile("world-"+S.gen.seed+"-from-orbit.png",blob); }); });
 }
 $("expOrb").addEventListener("click",exportOrbit);
 $("expMap").addEventListener("click",function(){ exportPicture(false); });
@@ -933,7 +982,7 @@ function setSel(a,b,direct){   // a box between two corners; on the globe it tak
   var d=direct?b.lon-a.lon:((b.lon-a.lon+540)%360)-180, w=d>=0?a.lon:b.lon;
   sel={lonW:w,dLon:Math.abs(d),latS:Math.min(a.lat,b.lat),dLat:Math.abs(a.lat-b.lat)};
 }
-function syncSel(){ var ok=!!sel; $("selArea").setAttribute("aria-pressed",selMode?"true":"false"); $("expArea").disabled=!ok; $("selClear").disabled=!ok&&!selMode;
+function syncSel(){ prevSoon(); var ok=!!sel; $("selArea").setAttribute("aria-pressed",selMode?"true":"false"); $("expArea").disabled=!ok; $("selClear").disabled=!ok&&!selMode;
   var n=$("selNote"); n.hidden=!(ok||selMode); n.textContent=ok?"Selected: "+sel.dLon.toFixed(0)+"\u00b0 wide, "+sel.dLat.toFixed(0)+"\u00b0 tall":"Drag on the globe or the flat map to mark an area"; gWrap.classList.toggle("placing",selMode); }
 function endSel(){ selMode=false; if(sel&&(sel.dLon<0.3||sel.dLat<0.3)) sel=null; syncSel(); render(true); }
 $("selArea").addEventListener("click",function(){ selMode=!selMode; if(selMode&&dragPaint){ dragPaint=false; applyDrag(); } syncSel(); });
@@ -1037,12 +1086,12 @@ $("vBand").addEventListener("click",function(){ S.band=true; syncBand(); saveSet
 $("vSmooth").addEventListener("click",function(){ S.band=false; syncBand(); saveSettings(); syncPal(); legend(); render(true); });
 
 /* ---------- Brush panel ---------- */
-var TOOLS=["tRaise","tLower","tSmooth","tFlatten","tCrater"];
+var TOOLS=["tRaise","tLower","tSmooth","tFlatten","tCrater","tErode"];
 var TOOLNOTE={raise:"Lifts the surface.",lower:"Pushes the surface down.",smooth:"Averages the surface.",flatten:"Levels to the height where the stroke starts.",crater:"One click, one crater. Size sets how wide, strength how deep."};
 function syncBrush(){
   var b=S.brush; $("bSize").value=b.size; $("bStr").value=b.str; $("bSizeV").textContent=(+b.size).toFixed(1)+"°"; $("bStrV").textContent=b.str+"%";
   TOOLS.forEach(function(id){ var el=$(id); el.setAttribute("aria-pressed",el.dataset.tool===b.tool?"true":"false"); });
-  $("toolNote").textContent=b.tool==="crater"?"One click, one crater":""; $("toolbar").hidden=!dragPaint; $("startPaint").textContent=dragPaint?"Hide brushes":"Show brushes";
+  $("toolNote").textContent=b.tool==="crater"?"One click, one crater":b.tool==="erode"?"Brush over land, then let go: rivers cut valleys only there":""; $("toolbar").hidden=!dragPaint; $("startPaint").textContent=dragPaint?"Hide brushes":"Show brushes";
 }
 function applyDrag(){
   $("dPaint").setAttribute("aria-pressed",dragPaint?"true":"false"); $("dTurn").setAttribute("aria-pressed",dragPaint?"false":"true");
@@ -1058,6 +1107,7 @@ $("dTurn").addEventListener("click",function(){ dragPaint=false; applyDrag(); })
 document.querySelectorAll(".undoBtn").forEach(function(el){ el.addEventListener("click",undo); });
 $("startPaint").addEventListener("click",function(){ dragPaint=!dragPaint; applyDrag(); });
 function undoUi(){ document.querySelectorAll(".undoBtn").forEach(function(el){ el.disabled=!undoStack.length; }); }
+if(VIEWER) document.querySelectorAll(".gUndo").forEach(function(el){ el.remove(); });
 
 /* ---------- Globe and flat map interaction ---------- */
 var ptrs={}, moved=0, pinch=0, mid=null, spaceDown=false, dragKind="";

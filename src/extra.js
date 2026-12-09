@@ -45,7 +45,8 @@ function calcShares(){   // shares of land, measured on the same pixels and with
 }
 var layerSave=0;
 function saveLayersSoon(){ clearTimeout(layerSave); layerSave=setTimeout(function(){ idbPut("bio",bioOv.buffer.slice(0)); idbPut("dp",dP.buffer.slice(0)); idbPut("mistp",mistP.buffer.slice(0)); },5000); }
-function clearLayers(){ mistAny=false; bioOv.fill(0); dP.fill(0); mistP.fill(128); if(gView) gView.setMist(mistP); if(gView) gView.setBio(bioOv); applyRain(); calcShares(); saveLayersSoon(); }
+var layerStash=null;   // what clearLayers wiped, kept for Undo
+function clearLayers(){ layerStash=(anySet(bioOv)||anySet(dP)||mistPainted())?{bio:new Uint8Array(bioOv),dp:new Float32Array(dP),mist:new Uint8Array(mistP)}:null; mistAny=false; bioOv.fill(0); dP.fill(0); mistP.fill(128); if(gView) gView.setMist(mistP); if(gView) gView.setBio(bioOv); applyRain(); calcShares(); saveLayersSoon(); }
 function undoLayer(u){
   if(u.kind==="mist"){ u.rows.forEach(function(r,y){ mistP.set(r,y*MW*2); }); if(gView) gView.setMist(mistP); saveLayersSoon(); render(true); return; }
   if(u.kind==="biome"){ u.rows.forEach(function(r,y){ bioOv.set(r,y*TW); }); if(gView) gView.setBio(bioOv); }
@@ -70,7 +71,7 @@ $("pMode").addEventListener("change",function(){ S.pmode=this.value; syncPaint()
 ["mAdd","mRemove","mStorm","mCalm","mReset"].forEach(function(id){ $(id).addEventListener("click",function(){ S.pmist=this.dataset.mtool; syncPaint(); }); });
 $("pBio").addEventListener("change",function(){ S.pbio=+this.value; syncPaint(); });
 ["rWet","rDry","rReset"].forEach(function(id){ $(id).addEventListener("click",function(){ S.prain=this.dataset.rtool; syncPaint(); }); });
-$("clearPaint").addEventListener("click",function(){ clearLayers(); legend(); render(true); say("Painted biomes, rainfall and mist removed"); });
+$("clearPaint").addEventListener("click",function(){ clearLayers(); if(layerStash){ pushUndo({layers:layerStash}); layerStash=null; } legend(); render(true); say("Painted biomes, rainfall and mist removed"); });
 
 /* ---------- Pins ---------- */
 var pinSel=-1, pinMode="", gPinEls=[], fPinEls=[];
@@ -107,8 +108,8 @@ function setPinMode(m){ pinMode=m; $("pinAdd").setAttribute("aria-pressed",m==="
   if(m&&dragPaint){ dragPaint=false; applyDrag(); }
   if(m) say(m==="add"?"Click the globe or the flat map to place the new pin.":"Click the globe or the flat map to move this pin."); }
 function pinAt(ll){
-  if(pinMode==="add"){ S.pins.push({name:"New location",note:"",file:"",lat:ll.lat,lon:ll.lon}); setPinMode(""); saveSettings(); selectPin(S.pins.length-1,false); $("pnName").focus(); $("pnName").select(); say("Pin placed"); }
-  else if(pinMode==="move"&&S.pins[pinSel]){ S.pins[pinSel].lat=ll.lat; S.pins[pinSel].lon=ll.lon; setPinMode(""); saveSettings(); showPin(); render(); say("Pin moved"); }
+  if(pinMode==="add"){ setSnap(""); S.pins.push({name:"New location",note:"",file:"",lat:ll.lat,lon:ll.lon}); setPinMode(""); saveSettings(); selectPin(S.pins.length-1,false); $("pnName").focus(); $("pnName").select(); say("Pin placed"); }
+  else if(pinMode==="move"&&S.pins[pinSel]){ setSnap(""); S.pins[pinSel].lat=ll.lat; S.pins[pinSel].lon=ll.lon; setPinMode(""); saveSettings(); showPin(); render(); say("Pin moved"); }
 }
 $("pinAdd").addEventListener("click",function(){ setPinMode(pinMode==="add"?"":"add"); });
 $("pnMove").addEventListener("click",function(){ setPinMode(pinMode==="move"?"":"move"); });
