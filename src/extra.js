@@ -24,7 +24,7 @@ function stampLayer(c,pressure){
     forBrush(c,TW,TH,sinLon,cosLon,function(i,f,x,y){ if(i<0){ if(stroke&&!stroke.rows.has(y)) stroke.rows.set(y,bioOv.slice(y*TW,y*TW+TW)); return; } bioOv[i]=val; }); bioDirty=true; }
   else if(S.pmode==="unknown"){ var hide=S.punk!=="show";
     forBrush(c,MW,MH,mSin,mCos,function(i,f,x,y){ if(i<0){ if(stroke&&!stroke.rows.has(y)) stroke.rows.set(y,unkP.slice(y*MW,y*MW+MW)); return; }
-      var a=Math.min(255,Math.round(f*420)), v=unkP[i]; unkP[i]=hide?(a>v?a:v):(255-a<v?255-a:v); }); unkDirty=true; unkAny=true; }
+      unkP[i]=hide?255:0; /* no soft edge: a spot is either unknown or it is not */ }); unkDirty=true; unkAny=true; }
   else if(S.pmode==="mist"){ var ma=S.brush.str/100*36*pressure, mw=Math.min(1,S.brush.str/100*1.5), mt=S.pmist;
     forBrush(c,MW,MH,mSin,mCos,function(i,f,x,y){ if(i<0){ if(stroke&&!stroke.rows.has(y)) stroke.rows.set(y,mistP.slice(y*MW*2,y*MW*2+MW*2)); return; }
       var k=i*2, v=mistP[k], s=mistP[k+1];
@@ -77,7 +77,7 @@ function syncPaint(){
 }
 ["uHide","uShow"].forEach(function(id){ $(id).addEventListener("click",function(){ S.punk=this.dataset.utool; syncPaint(); }); });
 var unkPrev=false;
-function unkFog(){ return unkAny&&(VIEWER||unkPrev)&&S.unkStyle===3; }   // unknown areas are being shown under the world's mist, which has to be kept drawn
+function unkFog(){ return unkAny&&(VIEWER||unkPrev)&&(S.unkStyle===3||S.unkStyle===1); }   // unknown areas are being shown under the world's mist, which has to be kept drawn
 function drawUnkText(){ if(!gView) return; var cv=document.createElement("canvas"), c2=cv.getContext("2d"), t=String(S.unkText||"").trim(), fs=50; cv.width=512; cv.height=192;   // the label, drawn once and handed to the globe to repeat across unknown areas
   if(t){ c2.fillStyle="#fff"; c2.textAlign="center"; c2.textBaseline="middle"; try{ c2.letterSpacing="6px"; }catch(e){}
     do{ c2.font="600 "+fs+"px 'IBM Plex Sans',system-ui,sans-serif"; fs-=3; }while(fs>12&&c2.measureText(t).width>460); c2.fillText(t,256,96); }

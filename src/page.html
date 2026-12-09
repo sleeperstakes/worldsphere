@@ -558,27 +558,26 @@ bandFn("landC",LT,LC), bandFn("seaC",ST,SC), rampFn("tempC",TEMP), rampFn("rainC
 "  c=mix(c,vec3(1.,.86,.45),k2*.95);c=mix(c,vec3(1.),(1.-smoothstep(ringW,ringW*2.5,ang))*.9);}",
 " if(uSelOn>.5){float slo=atan(d.x,d.z),sla=asin(clamp(d.y,-1.,1.)),dl=mod(slo-uSel.x+6.2831853,6.2831853);",   /* the selected area: everything outside it is dimmed, with a gold edge */
 "  float ed=min(min(dl,uSel.z-dl)*max(.05,cos(sla)),min(sla-uSel.y,uSel.y+uSel.w-sla));if(ed<0.)c*=.42;else c=mix(c,vec3(1.,.86,.45),1.-smoothstep(ringW*.2,ringW*.6,ed));}",
-" if(uUnkM>.5){float uk=tx(uUnk,uv).r+(n3(d*7.+vec3(3.))-.5)*.34+(n3(d*19.+vec3(8.))-.5)*.16+(n3(d*52.)-.5)*.07;",   /* land marked unknown. Its edge is not the brush stroke itself: it wanders along a fixed rough pattern, so it reads as a torn or drifting boundary. Hatched over for the maker; for everyone else covered in one of three ways */
-"  if(uUnkM>1.5){vec3 un;float a;",
-"   if(uUnkS<.5){float mott=n3(d*11.+vec3(5.))*.6+n3(d*37.)*.4,lo=atan(d.x,d.z),la=asin(clamp(d.y,-1.,1.));",   /* old map: bare parchment with a faint grid, a scorched rim and an inked edge */
+" if(uUnkM>.5){vec2 ut=vec2(.00075,.0015);float uk=.25*(tx(uUnk,uv+ut).r+tx(uUnk,uv-ut).r+tx(uUnk,uv+vec2(ut.x,-ut.y)).r+tx(uUnk,uv+vec2(-ut.x,ut.y)).r),a=smoothstep(.46,.54,uk);",   /* land marked unknown: a spot is either covered or it is not, with a clean edge. Hatched over for the maker; for everyone else covered in one of four ways */
+"  if(uUnkM>1.5){vec3 un;",
+"   if(uUnkS<.5){float mott=n3(d*11.+vec3(5.))*.6+n3(d*37.)*.4,lo=atan(d.x,d.z),la=asin(clamp(d.y,-1.,1.));",   /* old map: bare parchment with a faint grid and an inked edge */
 "    float gl=min(abs(fract(lo/.2617994+.5)-.5)*.2617994*max(.05,cos(la)),abs(fract(la/.2617994+.5)-.5)*.2617994);",
-"    un=vec3(.84,.76,.59)*(.84+.22*mott)*mix(.74,1.,smoothstep(.5,.78,uk));un=mix(un,vec3(.50,.40,.27),.32*(1.-smoothstep(ringW*.3,ringW*.9,gl)));",
-"    a=smoothstep(.48,.52,uk);c=mix(c,un,a);c=mix(c,vec3(.23,.16,.09),.85*smoothstep(.455,.495,uk)*(1.-smoothstep(.505,.545,uk)));}",
-"   else if(uUnkS<1.5){float fb=n3(d*5.+vec3(2.))*.5+n3(d*12.+vec3(7.))*.3+n3(d*27.)*.2;",   /* fog: a pale bank of cloud that thins out at its edge */
-"    un=mix(vec3(.58,.63,.73),vec3(.94,.96,.99),smoothstep(.25,.8,fb));a=smoothstep(.30,.72,uk+(fb-.5)*.3);c=mix(c,un,a);}",
-"   else if(uUnkS>2.5){vec4 A,B;",   /* striped: the world's own mist laid over the land, greyed, with dark bands across it and a word written on the ground beneath */
+"    un=vec3(.84,.76,.59)*(.84+.22*mott);un=mix(un,vec3(.50,.40,.27),.32*(1.-smoothstep(ringW*.3,ringW*.9,gl)));",
+"    c=mix(c,un,a);c=mix(c,vec3(.23,.16,.09),.85*smoothstep(.40,.48,uk)*(1.-smoothstep(.52,.60,uk)));}",
+"   else if(uUnkS>1.5&&uUnkS<2.5){un=vec3(.055,.06,.095)*(.85+.3*n3(d*30.));c=mix(c,un,a);}",   /* dark: plain shadow */
+"   else{vec4 A,B;",   /* fog and striped: the world's own mist laid over the land */
 "#ifdef CLOUDS",
 "    clouds(d,uv,1.,A,B);",
 "#else",
 "    A=tx(uCA,uv);B=tx(uCB,uv);",
 "#endif",
-"    un=uBand>.5?mix(vec3(.60,.65,.79),vec3(.85,.875,.935),floor(clamp(smoothstep(.24,.86,B.a/.7),0.,.999)*4.)/3.):A.rgb*(.86+.14*B.g);un=mix(un,vec3(.5,.52,.56),.2)*.9;",
-"    vec2 fq=gl_FragCoord.xy/uUnkT;un=mix(un,vec3(.2,.21,.245),.36*step(.5,fract((fq.x+fq.y)/16.)));",
-"    float lo=atan(d.x,d.z),la=asin(clamp(d.y,-1.,1.)),rw2=floor(la/.11),lac=(rw2+.5)*.11,nn=max(1.,floor(6.2831853*cos(lac)/.30+.5)),tX=(lo+3.1415927)/6.2831853*nn+.5*mod(rw2,2.);",   /* the label lies on the planet: rows along the lines of latitude, each word shown only where all of it fits inside the unknown area */
-"    float uC=(floor(tX)+.5-.5*mod(rw2,2.))/nn,vC=.5-lac/3.1415927,wv=smoothstep(.6,.75,min(tx(uUnk,vec2(uC,vC)).r,min(tx(uUnk,vec2(uC-.4/nn,vC)).r,tx(uUnk,vec2(uC+.4/nn,vC)).r)));",
-"    un=mix(un,vec3(.95,.96,.98),.85*tx(uUnkTx,vec2(fract(tX),1.-fract(la/.11))).r*wv);a=smoothstep(.30,.70,uk);c=mix(c,un,a);}",
-"   else{un=vec3(.055,.06,.095)*(.85+.3*n3(d*30.));a=smoothstep(.36,.64,uk);c=mix(c,un,a);c+=vec3(.20,.25,.45)*.5*smoothstep(.34,.5,uk)*(1.-smoothstep(.5,.66,uk));}}",   /* dark: the land sinks into shadow, with a faint glow along the edge */
-"  else{c=mix(c,vec3(.62,.2,.72),smoothstep(.48,.52,uk)*(.28+.3*step(.5,fract((gl_FragCoord.x+gl_FragCoord.y)/12.))));c=mix(c,vec3(.85,.4,.95),.8*smoothstep(.46,.495,uk)*(1.-smoothstep(.505,.54,uk)));}}",
+"    un=uBand>.5?mix(vec3(.60,.65,.79),vec3(.85,.875,.935),floor(clamp(smoothstep(.24,.86,B.a/.7),0.,.999)*4.)/3.):A.rgb*(.86+.14*B.g);",
+"    if(uUnkS>2.5){un=mix(un,vec3(.27,.28,.32),.5)*.78;vec2 fq=gl_FragCoord.xy/uUnkT;un=mix(un,vec3(.10,.105,.13),.42*step(.5,fract((fq.x+fq.y)/16.)));",   /* striped: that mist greyed right down, with dark bands across it and a word written on the ground beneath */
+"     float lo=atan(d.x,d.z),la=asin(clamp(d.y,-1.,1.)),rw2=floor(la/.11),lac=(rw2+.5)*.11,nn=max(1.,floor(6.2831853*cos(lac)/.30+.5)),tX=(lo+3.1415927)/6.2831853*nn+.5*mod(rw2,2.);",   /* the label lies on the planet: rows along the lines of latitude, each word shown only where all of it fits inside the unknown area */
+"     float uC=(floor(tX)+.5-.5*mod(rw2,2.))/nn,vC=.5-lac/3.1415927,wv=step(.5,min(tx(uUnk,vec2(uC,vC)).r,min(tx(uUnk,vec2(uC-.4/nn,vC)).r,tx(uUnk,vec2(uC+.4/nn,vC)).r)));",
+"     un=mix(un,vec3(.93,.94,.97),.85*tx(uUnkTx,vec2(fract(tX),1.-fract(la/.11))).r*wv);}",
+"    c=mix(c,un,a);}}",
+"  else{c=mix(c,vec3(.62,.2,.72),a*(.28+.3*step(.5,fract((gl_FragCoord.x+gl_FragCoord.y)/12.))));c=mix(c,vec3(.85,.4,.95),.8*smoothstep(.40,.48,uk)*(1.-smoothstep(.52,.60,uk)));}}",
 " return c;}",
 "void main(){vec2 fc=gl_FragCoord.xy;",
 "#ifdef HORIZON",
