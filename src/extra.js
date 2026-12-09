@@ -5,6 +5,9 @@ var MW=1024, MH=512, mistP=new Uint8Array(MW*MH*2).fill(128), mistDirty=false, m
 (function(){ for(var i=0;i<MW;i++){ var a=((i+0.5)/MW-0.5)*2*Math.PI; mSin[i]=Math.sin(a); mCos[i]=Math.cos(a); } })();
 function setMistBytes(b){ if(!b) return; if(b.length===MW*MH*2) mistP.set(b); else if(b.length===MW*MH) for(var i=0;i<b.length;i++) mistP[i*2]=b[i]; }   // older saves hold the mist only
 var unkP=new Uint8Array(MW*MH), unkAny=false, unkDirty=false;   // painted "unknown": 255 where the world is to be kept hidden on a published page
+var ltgP=new Uint8Array(MW*MH), ltgAny=false, ltgDirty=false;   // painted lightning: how readily flashes happen at each spot
+function ltgPainted(){ for(var i=0;i<ltgP.length;i++) if(ltgP[i]>20){ ltgAny=true; return true; } ltgAny=false; return false; }
+function syncWx(){ if(!/^#[0-9a-f]{6}$/i.test(S.mistCol||"")) S.mistCol="#ffffff"; if(!/^#[0-9a-f]{6}$/i.test(S.ltgCol||"")) S.ltgCol="#d9ebff"; $("mCol").value=S.mistCol; $("lCol").value=S.ltgCol; }
 var unkB=new Uint8Array(MW*MH), unkT=new Uint16Array(MW*MH);   // a softened copy of the painted shape: this is what the globe draws from, so the edge can be smooth and then roughened
 function pushUnk(){ if(!gView) return; var R=6, D=2*R+1, x,y,k,s,row;
   for(y=0;y<MH;y++){ row=y*MW; s=0; for(k=-R;k<=R;k++) s+=unkP[row+((k+MW)%MW)]; for(x=0;x<MW;x++){ unkT[row+x]=s; s+=unkP[row+((x+R+1)%MW)]-unkP[row+((x-R+MW)%MW)]; } }
@@ -27,6 +30,9 @@ function forBrush(c,GW,GH,sinT,cosT,cb){   // calls cb for every cell under the 
 function stampLayer(c,pressure){
   if(S.pmode==="biome"){ var val=S.pbio;
     forBrush(c,TW,TH,sinLon,cosLon,function(i,f,x,y){ if(i<0){ if(stroke&&!stroke.rows.has(y)) stroke.rows.set(y,bioOv.slice(y*TW,y*TW+TW)); return; } bioOv[i]=val; }); bioDirty=true; }
+  else if(S.pmode==="lightning"){ var ladd=S.pltg!=="remove";
+    forBrush(c,MW,MH,mSin,mCos,function(i,f,x,y){ if(i<0){ if(stroke&&!stroke.rows.has(y)) stroke.rows.set(y,ltgP.slice(y*MW,y*MW+MW)); return; }
+      var a=Math.min(255,Math.round(f*520)), v=ltgP[i]; ltgP[i]=ladd?(a>v?a:v):(255-a<v?255-a:v); }); ltgDirty=true; ltgAny=true; }
   else if(S.pmode==="unknown"){ var hide=S.punk!=="show";
     forBrush(c,MW,MH,mSin,mCos,function(i,f,x,y){ if(i<0){ if(stroke&&!stroke.rows.has(y)) stroke.rows.set(y,unkP.slice(y*MW,y*MW+MW)); return; }
       unkP[i]=hide?255:0; /* no soft edge: a spot is either unknown or it is not */ }); unkDirty=true; unkAny=true; }
@@ -43,7 +49,7 @@ function stampLayer(c,pressure){
 function applyRain(){ if(!clim) return; var P0=clim.P0, P=clim.P, d=clim.data; for(var i=0;i<CN;i++){ var v=P0[i]+dP[i]; v=v<0?0:v>8000?8000:v; P[i]=v; d[i*4+2]=v; } if(gView) gView.setClimate(d); }
 function flushLayers(now){   // send painted changes to the map; while a stroke is in progress, at most about ten times a second
   var t=performance.now(); if(!now&&t-lastLayerFlush<90){ clearTimeout(layerTimer); layerTimer=setTimeout(function(){ flushLayers(true); render(true); },100); return; }
-  lastLayerFlush=t; if(bioDirty){ if(gView) gView.setBio(bioOv); bioDirty=false; } if(rainDirty){ applyRain(); rainDirty=false; } if(mistDirty){ if(gView) gView.setMist(mistP); mistDirty=false; } if(unkDirty){ pushUnk(); unkDirty=false; }
+  lastLayerFlush=t; if(bioDirty){ if(gView) gView.setBio(bioOv); bioDirty=false; } if(rainDirty){ applyRain(); rainDirty=false; } if(mistDirty){ if(gView) gView.setMist(mistP); mistDirty=false; } if(ltgDirty){ if(gView) gView.setLtg(ltgP); ltgDirty=false; } if(unkDirty){ pushUnk(); unkDirty=false; }
 }
 function bioAt(i,T,amp,P){ var o=bioOv[i]; return o?o-1:biomeId(T,amp,P); }
 function calcShares(){   // shares of land, measured on the same pixels and with the same rules the map is drawn with, weighted by true area on the sphere
@@ -55,12 +61,14 @@ function calcShares(){   // shares of land, measured on the same pixels and with
   for(i=0;i<sh.length;i++) sh[i]/=lt||1; clim.good=good/(lt||1);
 }
 var layerSave=0;
-function saveLayersSoon(){ clearTimeout(layerSave); layerSave=setTimeout(function(){ idbPut("bio",bioOv.buffer.slice(0)); idbPut("dp",dP.buffer.slice(0)); idbPut("mistp",mistP.buffer.slice(0)); idbPut("unk",unkP.buffer.slice(0)); },5000); }
+function saveLayersSoon(){ clearTimeout(layerSave); layerSave=setTimeout(function(){ idbPut("bio",bioOv.buffer.slice(0)); idbPut("dp",dP.buffer.slice(0)); idbPut("mistp",mistP.buffer.slice(0)); idbPut("unk",unkP.buffer.slice(0)); idbPut("ltgp",ltgP.buffer.slice(0)); },5000); }
 var layerStash=null;   // what clearLayers wiped, kept for Undo
 function clearLayers(all){   // all: a new world is coming, so the unknown areas go too
-  layerStash=(anySet(bioOv)||anySet(dP)||mistPainted()||(all&&unkAny))?{bio:new Uint8Array(bioOv),dp:new Float32Array(dP),mist:new Uint8Array(mistP),unk:all?new Uint8Array(unkP):null}:null; mistAny=false;
+  layerStash=(anySet(bioOv)||anySet(dP)||mistPainted()||ltgAny||(all&&unkAny))?{bio:new Uint8Array(bioOv),dp:new Float32Array(dP),mist:new Uint8Array(mistP),ltg:new Uint8Array(ltgP),unk:all?new Uint8Array(unkP):null}:null; mistAny=false;
+  ltgP.fill(0); ltgAny=false; if(gView) gView.setLtg(ltgP);
   if(all){ unkP.fill(0); unkAny=false; pushUnk(); } bioOv.fill(0); dP.fill(0); mistP.fill(128); if(gView) gView.setMist(mistP); if(gView) gView.setBio(bioOv); applyRain(); calcShares(); saveLayersSoon(); }
 function undoLayer(u){
+  if(u.kind==="lightning"){ u.rows.forEach(function(r,y){ ltgP.set(r,y*MW); }); ltgPainted(); if(gView) gView.setLtg(ltgP); saveLayersSoon(); render(true); return; }
   if(u.kind==="unknown"){ u.rows.forEach(function(r,y){ unkP.set(r,y*MW); }); unkPainted(); pushUnk(); saveLayersSoon(); render(true); return; }
   if(u.kind==="mist"){ u.rows.forEach(function(r,y){ mistP.set(r,y*MW*2); }); if(gView) gView.setMist(mistP); saveLayersSoon(); render(true); return; }
   if(u.kind==="biome"){ u.rows.forEach(function(r,y){ bioOv.set(r,y*TW); }); if(gView) gView.setBio(bioOv); }
@@ -78,9 +86,16 @@ function syncPaint(){
   ["rWet","rDry","rReset"].forEach(function(id){ var el=$(id); el.setAttribute("aria-pressed",el.dataset.rtool===S.prain?"true":"false"); });
   ["mAdd","mRemove","mStorm","mCalm","mReset"].forEach(function(id){ var el=$(id); el.setAttribute("aria-pressed",el.dataset.mtool===S.pmist?"true":"false"); });
   ["uHide","uShow"].forEach(function(id){ var el=$(id); el.setAttribute("aria-pressed",el.dataset.utool===(S.punk||"hide")?"true":"false"); });
+  ["lAdd","lRemove"].forEach(function(id){ var el=$(id); el.setAttribute("aria-pressed",el.dataset.ltool===(S.pltg||"add")?"true":"false"); });
   $("layerNote").textContent="";
 }
 ["uHide","uShow"].forEach(function(id){ $(id).addEventListener("click",function(){ S.punk=this.dataset.utool; syncPaint(); }); });
+["lAdd","lRemove"].forEach(function(id){ $(id).addEventListener("click",function(){ S.pltg=this.dataset.ltool; syncPaint(); }); });
+syncWx();
+$("mCol").addEventListener("input",function(){ S.mistCol=this.value; saveSettings(); render(true); });
+$("lCol").addEventListener("input",function(){ S.ltgCol=this.value; saveSettings(); render(true); });
+$("mPaintB").addEventListener("click",function(){ pickTool("mist"); });
+$("lPaintB").addEventListener("click",function(){ pickTool("lightning"); });
 var unkPrev=false;
 function unkFog(){ return unkAny&&(VIEWER||unkPrev)&&(S.unkStyle===3||S.unkStyle===1); }   // unknown areas are being shown under the world's mist, which has to be kept drawn
 function drawUnkText(){ if(!gView) return; var cv=document.createElement("canvas"), c2=cv.getContext("2d"), t=String(S.unkText||"").trim(), fs=50; cv.width=512; cv.height=192;   // the label, drawn once and handed to the globe to repeat across unknown areas
@@ -98,8 +113,8 @@ $("uPrev").addEventListener("change",function(){ unkPrev=this.checked; render(tr
 $("uPaint").addEventListener("click",function(){ pickTool("unknown"); });
 $("uClear").addEventListener("click",function(){ if(!unkPainted()) return; pushUndo({layers:{bio:new Uint8Array(bioOv),dp:new Float32Array(dP),mist:new Uint8Array(mistP),unk:new Uint8Array(unkP)}}); unkP.fill(0); unkAny=false; pushUnk(); saveLayersSoon(); render(true); say("Everything revealed"); });
 $("pMode").addEventListener("change",function(){ S.pmode=this.value; syncPaint();
-  if(S.pmode==="mist"){ if(S.view!=="elev"&&S.view!=="sat"&&S.view!=="biome") setView("sat"); }
-  else if(S.pmode!=="terrain"&&S.pmode!=="unknown"){ if(!clim) say("Simulate the climate first. Painted biomes and rainfall sit on top of it."); else setView(S.pmode==="biome"?"biome":"rain"); } });
+  if(S.pmode==="mist"||S.pmode==="lightning"){ if(S.view!=="elev"&&S.view!=="sat"&&S.view!=="biome") setView("sat"); }
+  else if(S.pmode!=="terrain"&&S.pmode!=="unknown"&&S.pmode!=="lightning"){ if(!clim) say("Simulate the climate first. Painted biomes and rainfall sit on top of it."); else setView(S.pmode==="biome"?"biome":"rain"); } });
 ["mAdd","mRemove","mStorm","mCalm","mReset"].forEach(function(id){ $(id).addEventListener("click",function(){ S.pmist=this.dataset.mtool; syncPaint(); }); });
 $("pBio").addEventListener("change",function(){ S.pbio=+this.value; syncPaint(); });
 ["rWet","rDry","rReset"].forEach(function(id){ $(id).addEventListener("click",function(){ S.prain=this.dataset.rtool; syncPaint(); }); });
@@ -297,7 +312,7 @@ syncFind();
 /* ---------- Viewer build: the same globe, read-only ---------- */
 if(VIEWER){ (function(){
   document.title="Worldsphere Viewer"; var h1=document.querySelector("h1"); if(h1) h1.textContent="Worldsphere Viewer"; var tg=document.querySelector(".tag"); if(tg) tg.textContent="";
-  var hide={"Generate a world":1,"Sea level":1,"Erode":1,"Climate":1,"Edit by hand":1,"Satellite colours":1,"Unknown areas":1}, off=false, side=$("saveH").closest("aside");
+  var hide={"Generate a world":1,"Sea level":1,"Erode":1,"Climate":1,"Edit by hand":1,"Satellite colours":1,"Unknown areas":1,"Mist and lightning":1}, off=false, side=$("saveH").closest("aside");
   Array.prototype.forEach.call(side.children,function(el){ if(el.tagName==="H2") off=!!hide[el.textContent.trim()]; if(off) el.hidden=true; if(off) el.style.display="none"; });
   ["saveH","expH","blank","infoPin","pnMove","pnDel","pinAdd","pubH","pubBox","vaultRow","vaultNote","pinBox"].forEach(function(id){ var el=$(id); if(el) el.style.display="none"; });
   var dsw=document.querySelector(".dragsw"); dsw.querySelector("span").style.display="none"; dsw.querySelector(".segc").style.display="none";
