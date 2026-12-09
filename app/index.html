@@ -24,6 +24,11 @@
 html,body{height:100%;margin:0}
 #loading{position:fixed;inset:0;z-index:1000;background:var(--void);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;transition:opacity .45s ease}
 #loading.gone{opacity:0;pointer-events:none}
+#pubView{position:fixed;inset:0;z-index:800;background:var(--void);display:flex;flex-direction:column}
+#pubView[hidden]{display:none}
+.pubBar{display:flex;align-items:center;gap:10px;padding:8px 12px;border-bottom:1px solid var(--line);background:#0d0e1a;flex:none}
+.pubBar span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;opacity:.75;font-size:13px}
+#pubFrame{flex:1;width:100%;border:0;background:var(--void)}
 #busy{position:fixed;inset:0;z-index:900;background:rgba(8,9,18,.78);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px}
 #busy[hidden]{display:none}
 #busy .ldMsg{opacity:.9;font-size:14px}
@@ -171,6 +176,7 @@ select{background:var(--raised);border:1px solid var(--line);border-radius:6px;p
 </style>
 </head>
 <body>
+<div id="pubView" hidden><div class="pubBar"><button id="pubBack">&larr; Back to editing</button><span id="pubName"></span><button id="pubSave" title="Saves this page as a zip. Upload it to itch.io as an HTML project, or to any web host, to get a link you can send">Download to host it</button><button id="pubTab">Open in a new tab</button></div><iframe id="pubFrame" title="The published map"></iframe></div>
 <div id="busy" role="status" aria-live="polite" hidden><div class="ldPlanet"><i></i></div><div class="ldMsg" id="busyMsg"></div></div>
 <div id="loading" role="status" aria-live="polite"><div class="ldPlanet"><i></i></div><div class="ldName">Worldsphere</div><div class="ldMsg">Building the world…</div></div>
 <header class="bar">
@@ -331,7 +337,7 @@ select{background:var(--raised);border:1px solid var(--line);border-radius:6px;p
     <h2 id="pubH">Publish</h2>
     <div class="box" id="pubBox">
       <div class="row"><label for="pubTitle">Title</label><input id="pubTitle" type="text" placeholder="Name of the world" style="flex:1;min-width:0;background:var(--raised);border:1px solid var(--line);border-radius:5px;padding:5px 8px"></div>
-      <div class="btns"><button id="pubGo" class="primary" title="Saves a zip holding one web page with this world inside it, for people to look at but not change. Upload it to itch.io as an HTML project, or to any web host, and send them the link. Areas painted Unknown are blanked out and pins inside them are left out">Publish viewer page</button></div>
+      <div class="btns"><button id="pubGo" class="primary" title="Opens the map as other people will see it: look but not change, with areas painted Unknown blanked out and the pins inside them left out. From there it can be downloaded to put on the web">Publish</button></div>
     </div>
 
     <h2>Export</h2>
@@ -351,6 +357,7 @@ select{background:var(--raised);border:1px solid var(--line);border-radius:6px;p
 var __SRC=document.currentScript?document.currentScript.textContent:"", __BODY=(function(){ var b=document.body.cloneNode(true); Array.prototype.forEach.call(b.querySelectorAll("script"),function(e){ e.remove(); }); return b.innerHTML; })();   // this page's own code and markup, kept so it can write out a published copy of itself
 function __boot(){
 var PUB=document.getElementById("wsWorld");
+if(PUB){ try{ if(parent!==window){ if(!window.claude&&parent.claude) window.claude=parent.claude; if(!window.wsDesktop&&parent.wsDesktop) window.wsDesktop=parent.wsDesktop; } }catch(e){} }   // a published page shown inside the Maker saves files the way the Maker does
 var ldNeed={gfx:1,world:1};   // the loading screen stays until the graphics are built and the first world is on the globe
 function ldReady(k){ delete ldNeed[k]; for(var n in ldNeed) return; var L=document.getElementById("loading"); if(!L) return;
   L.classList.add("gone"); setTimeout(function(){ if(L.parentNode) L.parentNode.removeChild(L); },600); }
@@ -921,6 +928,7 @@ function dirOf(ll){ var f=ll.lat*RAD,l=ll.lon*RAD,c=Math.cos(f); return [c*Math.
 
 var pending=false, flatDirty=true, flatLazy=false, lastFlat=0, lazyTimer=0;
 function render(flatToo){   // true: redraw the flat map now. "lazy": a few times a second at most
+  if(pubOpen) return;   // the published page is covering this one
   if(flatToo===true){ flatDirty=true; prevSoon(); } else if(flatToo==="lazy") flatLazy=true;
   if(pending) return; pending=true;
   requestAnimationFrame(function(){
@@ -1145,10 +1153,13 @@ function publishPage(){
       var html='<!DOCTYPE html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n<title>'+esc(title)+'</title>\n'
         +'<link rel="preconnect" href="https://fonts.googleapis.com">\n<link href="https://fonts.googleapis.com/css2?family=Marcellus&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet" media="print" onload="this.media=\'all\'">\n'
         +'<style id="wsCss">'+css+'</style>\n</head>\n<body>\n'+__BODY+'\n<script id="wsWorld" type="text/plain">'+b64(new Uint8Array(ab))+'</scr'+'ipt>\n<script>'+src+'</scr'+'ipt>\n</body>\n</html>\n';
-      var name=title.toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"")||"world";
-      saveFile(name+"-published.zip",zipOne("index.html",new TextEncoder().encode(html)));
-      setTimeout(function(){ say("Upload the zip to itch.io as an HTML project to get a link to share"); },1800); }); });
+      pubHtml=html; pubFile=(title.toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"")||"world")+"-published.zip";
+      $("pubName").textContent=title+": this is the page other people will see"; $("pubFrame").srcdoc=html; $("pubView").hidden=false; pubOpen=true; }); });
 }
+var pubHtml="", pubFile="", pubOpen=false;
+$("pubBack").addEventListener("click",function(){ $("pubView").hidden=true; $("pubFrame").removeAttribute("srcdoc"); $("pubFrame").src="about:blank"; pubOpen=false; render(true); });
+$("pubSave").addEventListener("click",function(){ if(pubHtml) saveFile(pubFile,zipOne("index.html",new TextEncoder().encode(pubHtml))); });
+$("pubTab").addEventListener("click",function(){ var w=null; try{ w=window.open(URL.createObjectURL(new Blob([pubHtml],{type:"text/html"})),"_blank"); }catch(e){} if(!w) say("New tabs are blocked here. Use Download to host it."); });
 $("pubGo").addEventListener("click",publishPage);
 $("pubTitle").addEventListener("input",function(){ S.title=this.value; saveSettings(); });
 $("expH").addEventListener("click",function(){ withBusy("Building the height map…",function(){ return encodePng16(true).then(function(blob){ saveFile("world-"+S.gen.seed+"-height.png",blob); }); }); });
@@ -1986,7 +1997,7 @@ if(!PUB) idbGet("unk").then(function(u){ if(u&&u.byteLength===MW*MH){ unkP.set(n
 if(!PUB) Promise.all([idbGet("bio"),idbGet("dp"),idbGet("mistp")]).then(function(r){ if(r[2]) setMistBytes(new Uint8Array(r[2])); if(gView) gView.setMist(mistP); mistPainted(); if(r[0]&&r[0].byteLength===N){ bioOv.set(new Uint8Array(r[0])); fixBio(); if(gView) gView.setBio(bioOv); } if(r[1]&&r[1].byteLength===CN*4) dP.set(new Float32Array(r[1])); render(true); });
 syncDry();
 if(PUB){ (function(){ var t=PUB.textContent.replace(/\s+/g,""), bin=atob(t), u=new Uint8Array(bin.length); for(var i=0;i<bin.length;i++) u[i]=bin.charCodeAt(i);   // a published page carries its world inside it
-  var lb=$("loadH").parentNode; lb.style.display="none"; openWorldBlob(new Blob([u])); ldReady("world"); })(); }
+  var lb=$("loadH").parentNode; lb.style.display="none"; Array.prototype.forEach.call(document.querySelectorAll(".side h2"),function(el){ if(el.textContent.trim()==="File") el.style.display="none"; }); openWorldBlob(new Blob([u])); ldReady("world"); })(); }
 else Promise.all([idbGet("h"),idbGet("riv")]).then(function(r){ var buf=r[0];
   if(buf && buf.byteLength===N*4){ h=new Float32Array(buf); pushHeight(); syncSea(); render(true);
     if(r[1]&&r[1].byteLength===N){ var keep=S.riv; rivData=new Uint8Array(r[1]); if(gView) gView.setRivers(rivData); hasRivers=true; $("riv").disabled=false; $("riv").checked=S.riv=keep||VIEWER; }
