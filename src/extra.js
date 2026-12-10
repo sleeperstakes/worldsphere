@@ -139,16 +139,20 @@ function buildPins(){
   });
   if(!S.pins.length){ var e=document.createElement("li"); e.className="small"; e.textContent=VIEWER?"This world has no locations marked.":"No pins yet. Press Add pin, then click the globe or the flat map."; ul.appendChild(e); }
 }
+/* Zoom levels for pins. Pulled back, only the bigger pins show; closing in brings the smaller ones out. Where two would sit on top of each other, the bigger one is shown and the other waits until there is room. The selected pin, and any marked to always show, are never dropped. */
 function placePins(){
-  if(!gPinEls.length) return; var g=geom(), fw=fWrap.clientWidth, fh=fWrap.clientHeight;
-  S.pins.forEach(function(p,i){ var q=proj(p.lat,p.lon,g), ge=gPinEls[i], fe=fPinEls[i]; if(!ge) return;
-    ge.style.display=q.vis?"":"none"; ge.style.transform="translate("+q.x.toFixed(1)+"px,"+q.y.toFixed(1)+"px)";
-    fe.style.transform="translate("+((p.lon/360+.5)*fw).toFixed(1)+"px,"+((.5-p.lat/180)*fh).toFixed(1)+"px)"; });
+  if(!gPinEls.length) return; var g=geom(), fw=fWrap.clientWidth, fh=fWrap.clientHeight, need=1/Math.pow(Math.max(0.2,view.zoom),0.9), shown=[], order=[];
+  S.pins.forEach(function(p,i){ var q=proj(p.lat,p.lon,g), ge=gPinEls[i], fe=fPinEls[i]; if(!ge) return; ge.style.display="none";
+    fe.style.transform="translate("+((p.lon/360+.5)*fw).toFixed(1)+"px,"+((.5-p.lat/180)*fh).toFixed(1)+"px)";
+    if(q.vis) order.push({i:i,q:q,sz:p.size||1,keep:i===pinSel||!!p.always}); });
+  order.sort(function(a,b){ return (b.keep-a.keep)||(b.sz-a.sz)||(a.i-b.i); });
+  order.forEach(function(o){ if(!o.keep){ if(o.sz<need-0.001) return; for(var k=0;k<shown.length;k++){ var s=shown[k], dx=s.q.x-o.q.x, dy=s.q.y-o.q.y, gap=14+6*(s.sz+o.sz); if(dx*dx+dy*dy<gap*gap) return; } }
+    shown.push(o); var ge=gPinEls[o.i]; ge.style.display=""; ge.style.transform="translate("+o.q.x.toFixed(1)+"px,"+o.q.y.toFixed(1)+"px)"; });
 }
 function showPin(){
   var p=S.pins[pinSel]; $("pinBox").hidden=!p; if(!p) return;
   $("pnName").value=p.name; $("pnNote").value=p.note||""; $("pnFile").value=p.file||""; $("pnPos").textContent=fmtLL(p);
-  $("pnCol").value=p.color||"#e9b949"; $("pnSize").value=p.size||1; $("pnSizeV").textContent=(+(p.size||1)).toFixed(1)+"×"; $("pnInfo").checked=p.info!==false;
+  $("pnCol").value=p.color||"#e9b949"; $("pnSize").value=p.size||1; $("pnSizeV").textContent=(+(p.size||1)).toFixed(1)+"×"; $("pnInfo").checked=p.info!==false; $("pnAlways").checked=!!p.always;
   $("pnNote").readOnly=VIEWER||!!p.synced; $("pnNote").title=p.synced?"Filled from the Obsidian note. Edit the note to change it.":"";
   var a=$("pnLink"); a.href=obsUrl(p.file||p.name); $("pnUrl").textContent=a.href;
 }
@@ -167,6 +171,7 @@ $("pnDel").addEventListener("click",function(){ if(!S.pins[pinSel]) return; hide
 ["pnName","pnNote","pnFile"].forEach(function(id){ $(id).addEventListener("input",function(){ var p=S.pins[pinSel]; if(!p) return; p.name=$("pnName").value; if(!p.synced) p.note=$("pnNote").value; p.file=$("pnFile").value; saveSettings(); buildPins(); showPin(); render(); if(infoPin===pinSel) showInfo(infoLL,pinSel); if(id==="pnFile") syncSoon(); }); });
 $("pnCol").addEventListener("input",function(){ var p=S.pins[pinSel]; if(!p) return; p.color=this.value; saveSettings(); buildPins(); render(); });
 $("pnSize").addEventListener("input",function(){ var p=S.pins[pinSel]; if(!p) return; p.size=+this.value; $("pnSizeV").textContent=p.size.toFixed(1)+"×"; saveSettings(); buildPins(); render(); });
+$("pnAlways").addEventListener("change",function(){ var p=S.pins[pinSel]; if(!p) return; p.always=this.checked; saveSettings(); render(); });
 $("pnInfo").addEventListener("change",function(){ var p=S.pins[pinSel]; if(!p) return; p.info=this.checked; saveSettings(); if(infoPin===pinSel) showInfo(infoLL,pinSel); });
 $("vault").addEventListener("input",function(){ S.vault=this.value; saveSettings(); showPin(); });
 
@@ -192,7 +197,10 @@ function placeLabels(){ if(!lbEls.length) return; var g=geom(), f0=view.lat*RAD,
   $("gLabels").style.clipPath="circle("+g.R.toFixed(1)+"px at "+g.cx.toFixed(1)+"px "+g.cy.toFixed(1)+"px)";   /* nothing may hang off the edge of the globe */
   S.labels.forEach(function(L,i){ var rec=lbEls[i]; if(!rec) return;
     var la=L.lat*RAD, lo=L.lon*RAD, c1=Math.cos(la), s1=Math.sin(la), co=Math.cos(lo), so=Math.sin(lo), th=(L.rot||0)*RAD, ct=Math.cos(th), st=Math.sin(th);
-    var P=[c1*so,s1,c1*co], T=[co*ct-s1*so*st, c1*st, -so*ct-s1*co*st], k=lbPt(L)/3*RAD/20, acc=0, op=(L.op==null?85:L.op)/100;   // P: the spot. T: the way the writing runs across the surface from it. k: how much of the globe one unit of the letters covers
+    var P=[c1*so,s1,c1*co], T=[co*ct-s1*so*st, c1*st, -so*ct-s1*co*st], k=lbPt(L)/3*RAD/20, acc=0, op=(L.op==null?85:L.op)/100;
+    if(!L.always&&!(i===lbSel&&!VIEWER)){ var hpx=k*20*g.R, vp=2*Math.min(g.cx,g.cy);   // zoom levels: a label shows while its letters are between readable and overwhelming. Small ones wait until you close in; big ones fade away once they would fill the view
+      op*=Math.max(0,Math.min(1,(hpx-7)/3))*Math.max(0,Math.min(1,(0.26*vp-hpx)/(0.08*vp))); }
+    if(op<=0.004){ rec.el.style.display="none"; return; } rec.el.style.display="";   // P: the spot. T: the way the writing runs across the surface from it. k: how much of the globe one unit of the letters covers
     for(var n=0;n<rec.sp.length;n++){ var w=rec.w[n], sp=rec.sp[n], a=(acc+w/2-rec.tot/2)*k; acc+=w; if(!sp) continue;
       var ca=Math.cos(a), sa=Math.sin(a), Q=[P[0]*ca+T[0]*sa,P[1]*ca+T[1]*sa,P[2]*ca+T[2]*sa], X=[-P[0]*sa+T[0]*ca,-P[1]*sa+T[1]*ca,-P[2]*sa+T[2]*ca], Y=[X[1]*Q[2]-X[2]*Q[1],X[2]*Q[0]-X[0]*Q[2],X[0]*Q[1]-X[1]*Q[0]];   // each letter rides the curve: Q where it sits, X the way it reads, Y down its height
       var q=scr(Q); if(q[2]<0.04){ sp.style.display="none"; continue; }
@@ -200,7 +208,7 @@ function placeLabels(){ if(!lbEls.length) return; var g=geom(), f0=view.lat*RAD,
       sp.style.transform="matrix("+(ex[0]*k).toFixed(4)+","+(ex[1]*k).toFixed(4)+","+(ey[0]*k).toFixed(4)+","+(ey[1]*k).toFixed(4)+","+(g.cx+q[0]).toFixed(1)+","+(g.cy+q[1]).toFixed(1)+") translate(-50%,-50%)"; } }); }
 function showLabel(){ var L=S.labels[lbSel]; $("lbBox").hidden=!L; if(!L) return;
   $("lbText").value=L.text; $("lbFont").value=String(L.font|0); $("lbSize").value=lbPt(L); $("lbSizeV").textContent=Math.round(lbPt(L))+" pt"; $("lbRot").value=L.rot||0; $("lbRotV").textContent=(L.rot||0)+"\u00b0";
-  $("lbOp").value=L.op==null?85:L.op; $("lbOpV").textContent=(L.op==null?85:L.op)+"%"; $("lbCol").value=L.color||"#ffffff"; $("lbGlow").value=L.glow||"#000000"; $("lbGlowA").value=L.glowA==null?60:L.glowA; $("lbGlowAV").textContent=(L.glowA==null?60:L.glowA)+"%"; }
+  $("lbOp").value=L.op==null?85:L.op; $("lbOpV").textContent=(L.op==null?85:L.op)+"%"; $("lbCol").value=L.color||"#ffffff"; $("lbGlow").value=L.glow||"#000000"; $("lbGlowA").value=L.glowA==null?60:L.glowA; $("lbGlowAV").textContent=(L.glowA==null?60:L.glowA)+"%"; $("lbAlways").checked=!!L.always; }
 function selectLabel(i,centre){ lbSel=i; var L=S.labels[i]; if(L&&centre){ view.lon=L.lon; view.lat=Math.max(-89,Math.min(89,L.lat)); } buildLabels(); showLabel(); render(); }
 function setLbMode(m){ lbMode=m; $("lbAdd").setAttribute("aria-pressed",m==="add"?"true":"false"); $("lbMove").setAttribute("aria-pressed",m==="move"?"true":"false"); setTimeout(syncTools,0);
   if(m&&dragPaint){ dragPaint=false; applyDrag(); } if(m&&pinMode) setPinMode("");
@@ -214,6 +222,7 @@ $("lbMove").addEventListener("click",function(){ setLbMode(lbMode==="move"?"":"m
 $("lbDel").addEventListener("click",function(){ if(!S.labels[lbSel]) return; S.labels.splice(lbSel,1); lbSel=-1; setLbMode(""); saveSettings(); buildLabels(); showLabel(); render(); });
 ["lbText","lbSize","lbRot","lbOp","lbCol","lbFont","lbGlow","lbGlowA"].forEach(function(id){ $(id).addEventListener(id==="lbFont"?"change":"input",function(){ var L=S.labels[lbSel]; if(!L) return; L.text=$("lbText").value; L.pt=+$("lbSize").value; delete L.size; L.rot=+$("lbRot").value; L.op=+$("lbOp").value; L.color=$("lbCol").value; L.font=+$("lbFont").value; L.glow=$("lbGlow").value; L.glowA=+$("lbGlowA").value;
   saveSettings(); if(id!=="lbSize"&&id!=="lbRot"&&id!=="lbOp") buildLabels(); showLabel(); render(); }); });
+$("lbAlways").addEventListener("change",function(){ var L=S.labels[lbSel]; if(!L) return; L.always=this.checked; saveSettings(); render(); });
 if(document.fonts&&document.fonts.ready) document.fonts.ready.then(function(){ buildLabels(); render(); });
 window.addEventListener("keydown",function(ev){ if(ev.key==="Escape"&&lbMode) setLbMode(""); });
 

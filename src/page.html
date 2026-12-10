@@ -401,6 +401,7 @@ select{background:var(--raised);border:1px solid var(--line);border-radius:6px;p
       <div class="row"><label for="lbCol">Colour</label><input id="lbCol" type="color" style="flex:none;width:44px;height:26px;padding:0;border:1px solid var(--line);border-radius:5px;background:none"></div>
       <div class="row"><label for="lbGlow">Glow colour</label><input id="lbGlow" type="color" style="flex:none;width:44px;height:26px;padding:0;border:1px solid var(--line);border-radius:5px;background:none"></div>
       <div class="row"><label for="lbGlowA">Glow</label><input id="lbGlowA" type="range" min="0" max="100" step="5"><span class="val" id="lbGlowAV"></span></div>
+      <label class="chk"><input id="lbAlways" type="checkbox"> Always show, at any zoom</label>
       <div class="btns"><button id="lbMove" aria-pressed="false">Move label</button><button id="lbDel" class="danger">Delete label</button></div>
     </div>
 
@@ -414,6 +415,7 @@ select{background:var(--raised);border:1px solid var(--line);border-radius:6px;p
       <div class="row"><label for="pnCol">Colour</label><input id="pnCol" type="color" style="flex:none;width:44px;height:26px;padding:0;border:1px solid var(--line);border-radius:5px;background:none"></div>
       <div class="row"><label for="pnSize">Size</label><input id="pnSize" type="range" min="0.5" max="3" step="0.1"><span class="val" id="pnSizeV"></span></div>
       <label class="chk"><input id="pnInfo" type="checkbox"> Show the location's details in its pop-up</label>
+      <label class="chk"><input id="pnAlways" type="checkbox"> Always show, at any zoom</label>
       <div class="small" id="pnPos"></div>
       <div class="small"><a id="pnLink" href="#">Open note in Obsidian</a><code id="pnUrl"></code></div>
       <div class="btns"><button id="pnMove" aria-pressed="false">Move pin</button><button id="pnDel" class="danger">Delete pin</button></div>
@@ -979,7 +981,7 @@ function setSnap(id){ if(VIEWER) return; var t=performance.now(), last=undoStack
   pushUndo({set:JSON.stringify({sea:S.sea,dry:S.dry,mistAt:S.mistAt,ltg:S.ltg,pal:S.pal,pins:S.pins,labels:S.labels,vault:S.vault,unkStyle:S.unkStyle,unkText:S.unkText,unkSize:S.unkSize,unkOp:S.unkOp,mistCol:S.mistCol,ltgCol:S.ltgCol}),id:id,t:t}); }
 function applySet(js){ var o=JSON.parse(js); S.sea=o.sea; S.dry=o.dry; S.mistAt=o.mistAt; S.ltg=o.ltg; S.pal=o.pal; S.pins=o.pins; S.vault=o.vault; if(o.labels){ S.labels=o.labels; lbSel=-1; buildLabels(); showLabel(); } if(o.unkStyle!=null){ S.unkStyle=o.unkStyle; S.unkText=o.unkText; S.unkSize=o.unkSize; S.unkOp=o.unkOp; syncUnk(); } if(o.mistCol){ S.mistCol=o.mistCol; S.ltgCol=o.ltgCol; syncWx(); }
   syncSea(); syncDry(); satCache=null; syncPal(); pinSel=-1; buildPins(); showPin(); $("vault").value=S.vault; if(clim){ calcShares(); legend(); } saveSettings(); render(true); }
-function capSet(ev){ var id=ev.target&&ev.target.id||""; if(id==="sea"||id==="dry"||id==="mist"||id==="mCol"||id==="lCol"||id==="vault"||id==="pnName"||id==="pnNote"||id==="pnFile"||id==="pnCol"||id==="pnSize"||id==="pnInfo"||id==="lbText"||id==="lbSize"||id==="lbRot"||id==="lbOp"||id==="lbCol"||id==="lbFont"||id==="lbGlow"||id==="lbGlowA"||id==="uStyle"||id==="uText"||id==="uSize"||id==="uOp"||id.indexOf("hue_")===0||id.indexOf("pc_")===0) setSnap(id); }
+function capSet(ev){ var id=ev.target&&ev.target.id||""; if(id==="sea"||id==="dry"||id==="mist"||id==="mCol"||id==="lCol"||id==="vault"||id==="pnName"||id==="pnNote"||id==="pnFile"||id==="pnCol"||id==="pnSize"||id==="pnInfo"||id==="pnAlways"||id==="lbAlways"||id==="lbText"||id==="lbSize"||id==="lbRot"||id==="lbOp"||id==="lbCol"||id==="lbFont"||id==="lbGlow"||id==="lbGlowA"||id==="uStyle"||id==="uText"||id==="uSize"||id==="uOp"||id.indexOf("hue_")===0||id.indexOf("pc_")===0) setSnap(id); }
 document.addEventListener("input",capSet,true); document.addEventListener("change",capSet,true);
 document.addEventListener("click",function(ev){ var id=ev.target&&ev.target.id||""; if(id==="palReset"||id==="pnDel"||id==="lbDel"||id.indexOf("pcr_")===0) setSnap(""); },true);
 function restoreLayers(L){ bioOv.set(L.bio); dP.set(L.dp); mistP.set(L.mist); mistPainted(); if(L.unk){ unkP.set(L.unk); unkPainted(); pushUnk(); } if(L.ltg){ ltgP.set(L.ltg); ltgPainted(); if(gView) gView.setLtg(ltgP); } if(gView){ gView.setBio(bioOv); gView.setMist(mistP); } applyRain(); calcShares(); legend(); saveLayersSoon(); }
@@ -1118,7 +1120,7 @@ function b64(u){ var o="", i; for(i=0;i<u.length;i+=32766) o+=String.fromCharCod
 function publishPage(){
   var title=($("pubTitle").value||"").trim()||("World "+S.gen.seed), esc=function(t){ return t.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;"); };
   var labels=S.labels.filter(function(L){ return !unkAt(L.lat,L.lon); });
-  var pins=S.pins.filter(function(p){ return !unkAt(p.lat,p.lon); }).map(function(p){ return {name:p.name,note:p.note||"",lat:p.lat,lon:p.lon,color:p.color,size:p.size,info:p.info}; });
+  var pins=S.pins.filter(function(p){ return !unkAt(p.lat,p.lon); }).map(function(p){ return {name:p.name,note:p.note||"",lat:p.lat,lon:p.lon,color:p.color,size:p.size,info:p.info,always:p.always}; });
   withBusy("Building the page to publish…",function(){
     return encodePng16(false,{title:title,pins:pins,labels:labels}).then(function(blob){ return blob.arrayBuffer(); }).then(function(ab){
       var css=$("wsCss")?$("wsCss").textContent:"", src=__SRC.replace("/*VIEW"+"ER*/false","/*VIEW"+"ER*/true");
