@@ -150,7 +150,7 @@ function showPin(){
   $("pnName").value=p.name; $("pnNote").value=p.note||""; $("pnFile").value=p.file||""; $("pnPos").textContent=fmtLL(p);
   $("pnCol").value=p.color||"#e9b949"; $("pnSize").value=p.size||1; $("pnSizeV").textContent=(+(p.size||1)).toFixed(1)+"×"; $("pnInfo").checked=p.info!==false;
   $("pnNote").readOnly=VIEWER||!!p.synced; $("pnNote").title=p.synced?"Filled from the Obsidian note. Edit the note to change it.":"";
-  var a=$("pnLink"); a.href="obsidian://open?vault="+encodeURIComponent(S.vault)+"&file="+encodeURIComponent(p.file||p.name); $("pnUrl").textContent=a.href;
+  var a=$("pnLink"); a.href=obsUrl(p.file||p.name); $("pnUrl").textContent=a.href;
 }
 function selectPin(i,centre){ pinSel=i; var p=S.pins[i]; if(p&&centre){ view.lon=p.lon; view.lat=Math.max(-89,Math.min(89,p.lat)); } buildPins(); showPin(); render(); if(p) showInfo({lat:p.lat,lon:p.lon},i); }
 function setPinMode(m){ pinMode=m; if(m&&lbMode) setLbMode(""); setTimeout(syncTools,0); $("pinAdd").setAttribute("aria-pressed",m==="add"?"true":"false"); $("pnMove").setAttribute("aria-pressed",m==="move"?"true":"false");
@@ -220,11 +220,43 @@ window.addEventListener("keydown",function(ev){ if(ev.key==="Escape"&&lbMode) se
 /* ---------- Descriptions kept in step with the Obsidian notes the pins name ----------
    The vault's folder is chosen once. Where the browser lets the page keep hold of the folder, the notes are read again every time the window is returned to and a few times a minute; otherwise they are read once each time the folder is chosen. */
 var vaultDir=null, vaultMap=null, syncT=0;
-function noteText(md){
-  md=md.replace(/^\uFEFF?---\r?\n[\s\S]*?\r?\n---\r?\n?/,"").replace(/```[\s\S]*?```/g,"").replace(/%%[\s\S]*?%%/g,"").replace(/!\[\[[^\]]*\]\]/g,"").replace(/!\[[^\]]*\]\([^)]*\)/g,"");
-  md=md.replace(/^\s*#\s+[^\n]*\n+/,"");   // the note's own title line: the pin already shows its name
-  md=md.replace(/\[\[(?:[^\]|]*\|)?([^\]]*)\]\]/g,"$1").replace(/\[([^\]]*)\]\([^)]*\)/g,"$1").replace(/^#{1,6}\s*/gm,"").replace(/^>\s?/gm,"").replace(/\*\*|__|`/g,"").replace(/(^|\s)\*(\S[^*\n]*)\*/g,"$1$2");
-  md=md.replace(/\r/g,"").replace(/\n{3,}/g,"\n\n").trim(); return md.length>1500?md.slice(0,1500).replace(/\s+\S*$/,"")+"…":md; }
+function noteText(md){   // the note as written, less the parts that are not for reading: its properties block, hidden comments, and its own title line (the pin already shows its name)
+  md=md.replace(/^\uFEFF?---\r?\n[\s\S]*?\r?\n---\r?\n?/,"").replace(/%%[\s\S]*?%%/g,"").replace(/\r/g,"").replace(/^\s*#\s+[^\n]*\n+/,"").replace(/\n{3,}/g,"\n\n").trim();
+  return md.length>6000?md.slice(0,6000).replace(/\s+\S*$/,"")+"\n\n…":md; }
+/* ---------- A small Markdown reader, covering what Obsidian notes commonly use ----------
+   Everything is made safe first (no tag in the note can become a real one), then headings, lists, quotes, callouts, tables, code, and the marks inside a line are turned into markup. */
+function mdInline(t){
+  var keep=[]; t=t.replace(/`([^`\n]+)`/g,function(m,c){ keep.push("<code>"+c+"</code>"); return "\u0001"+(keep.length-1)+"\u0001"; });
+  t=t.replace(/!\[\[[^\]]*\]\]/g,"").replace(/!\[[^\]]*\]\([^)]*\)/g,"");
+  t=t.replace(/\[\[([^\]|#]*)(#[^\]|]*)?(?:\|([^\]]*))?\]\]/g,function(m,n,h,al){ var txt=al||(n+(h||"")).trim(); return '<a class="wl" data-note="'+n.trim().replace(/"/g,"&quot;")+'">'+txt+'</a>'; });
+  t=t.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g,'<a href="$2" target="_blank" rel="noopener">$1</a>').replace(/\[([^\]]+)\]\([^)]*\)/g,"$1");
+  t=t.replace(/\*\*([^*\n]+)\*\*/g,"<strong>$1</strong>").replace(/__([^_\n]+)__/g,"<strong>$1</strong>").replace(/(^|[^*\w])\*([^*\s][^*\n]*)\*(?!\w)/g,"$1<em>$2</em>").replace(/(^|[^_\w])_([^_\s][^_\n]*)_(?!\w)/g,"$1<em>$2</em>");
+  t=t.replace(/~~([^~\n]+)~~/g,"<del>$1</del>").replace(/==([^=\n]+)==/g,"<mark>$1</mark>").replace(/(^|\s)#([A-Za-z][\w\/-]*)/g,'$1<span class="tag">#$2</span>');
+  return t.replace(/\u0001(\d+)\u0001/g,function(m,i){ return keep[+i]; }); }
+function mdHtml(src){
+  var L=String(src||"").replace(/\r/g,"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").split("\n"), out=[], i=0, para=[], m;
+  function flush(){ if(para.length){ out.push("<p>"+mdInline(para.join("<br>"))+"</p>"); para=[]; } }
+  while(i<L.length){ var ln=L[i];
+    if(/^\s*```/.test(ln)){ flush(); var code=[]; i++; while(i<L.length&&!/^\s*```/.test(L[i])) code.push(L[i++]); i++; out.push("<pre><code>"+code.join("\n")+"</code></pre>"); continue; }
+    if(!ln.trim()){ flush(); i++; continue; }
+    if((m=/^(#{1,6})\s+(.*)$/.exec(ln))){ flush(); out.push("<h"+m[1].length+">"+mdInline(m[2].replace(/\s+#+\s*$/,""))+"</h"+m[1].length+">"); i++; continue; }
+    if(/^\s*([-*_])(\s*\1){2,}\s*$/.test(ln)){ flush(); out.push("<hr>"); i++; continue; }
+    if(/^\s*&gt;/.test(ln)){ flush(); var q=[]; while(i<L.length&&/^\s*&gt;/.test(L[i])) q.push(L[i++].replace(/^\s*&gt;\s?/,"")); var c=/^\[!(\w+)\][+-]?\s*(.*)$/.exec(q[0]||"");
+      if(c){ q.shift(); out.push('<blockquote class="callout"><strong>'+mdInline(c[2]||(c[1].charAt(0).toUpperCase()+c[1].slice(1)))+"</strong>"+(q.length?"<br>"+mdInline(q.join("<br>")):"")+"</blockquote>"); } else out.push("<blockquote>"+mdInline(q.join("<br>"))+"</blockquote>"); continue; }
+    if(/^\s*\|.*\|\s*$/.test(ln)&&i+1<L.length&&/^\s*\|?[\s:|-]+\|[\s:|-]*$/.test(L[i+1])){ flush(); var row=function(r){ return r.trim().replace(/^\||\|$/g,"").split("|").map(function(c){ return mdInline(c.trim()); }); }, hd=row(ln), tb="<table><tr>"+hd.map(function(c){ return "<th>"+c+"</th>"; }).join("")+"</tr>"; i+=2;
+      while(i<L.length&&/^\s*\|.*\|\s*$/.test(L[i])) tb+="<tr>"+row(L[i++]).map(function(c){ return "<td>"+c+"</td>"; }).join("")+"</tr>"; out.push(tb+"</table>"); continue; }
+    if((m=/^(\s*)([-*+]|\d+[.)])\s+(.*)$/.exec(ln))){ flush(); var ord=/\d/.test(m[2]), items=[];
+      while(i<L.length&&(m=/^(\s*)([-*+]|\d+[.)])\s+(.*)$/.exec(L[i]))){ var tk=/^\[( |x|X)\]\s+(.*)$/.exec(m[3]); items.push(tk?'<li class="task"><input type="checkbox" disabled'+(tk[1]===" "?"":" checked")+"> "+mdInline(tk[2])+"</li>":'<li style="margin-left:'+(Math.min(4,Math.floor(m[1].replace(/\t/g,"  ").length/2))*1.1)+'em">'+mdInline(m[3])+"</li>"); i++; }
+      out.push((ord?"<ol>":"<ul>")+items.join("")+(ord?"</ol>":"</ul>")); continue; }
+    para.push(ln); i++; }
+  flush(); return out.join(""); }
+/* Opening Obsidian: a web page can only ask the browser to hand the link over. Each way of asking is tried in turn; where the page is shut in a frame that forbids it, the link can still be copied. */
+function obsUrl(note){ return "obsidian://open?vault="+encodeURIComponent(S.vault)+"&file="+encodeURIComponent(note); }
+function openObs(url){ if(desk){ desk.openExternal(url); return; } var w=null; try{ w=window.open(url,"_blank"); }catch(e){}
+  if(!w){ try{ var a=document.createElement("a"); a.href=url; a.target="_top"; document.body.appendChild(a); a.click(); a.remove(); }catch(e2){} }
+  say("If Obsidian did not open, use Copy link and paste it into the address bar"); }
+function copyText(t){ var done=function(){ say("Link copied"); }, old=function(){ var ta=document.createElement("textarea"); ta.value=t; ta.style.position="fixed"; ta.style.opacity="0"; document.body.appendChild(ta); ta.select(); try{ document.execCommand("copy"); done(); }catch(e){ say(t); } ta.remove(); };
+  if(navigator.clipboard&&navigator.clipboard.writeText) navigator.clipboard.writeText(t).then(done,old); else old(); }
 function noteKey(t){ return String(t||"").replace(/\\/g,"/").split("/").pop().replace(/\.md$/i,"").trim().toLowerCase(); }
 function walkVault(dir,map,depth){ var it=dir.entries();
   function step(){ return it.next().then(function(r){ if(r.done) return; var name=r.value[0], hd=r.value[1], next;
@@ -279,7 +311,7 @@ function infoRows(ll){
 function showInfo(ll,pi){   // pi: the pin this pop-up is for, if any
   infoLL=ll; var el=$("info"), dl=$("infoRows"), p=typeof pi==="number"?S.pins[pi]:null; dl.innerHTML=""; infoPin=p?pi:-1;
   $("infoHead").hidden=!p; $("infoPin").hidden=!!p||VIEWER; $("infoEdit").hidden=!p||VIEWER; $("infoDet").hidden=!p||VIEWER; if(p) $("infoDet").textContent=p.info===false?"Show details":"Hide details";
-  if(p){ $("infoName").textContent=p.name; $("infoNote").textContent=p.note||""; var a=$("infoLink"); a.hidden=VIEWER||!(S.vault&&(p.file||p.name)); a.href="obsidian://open?vault="+encodeURIComponent(S.vault)+"&file="+encodeURIComponent(p.file||p.name); }
+  if(p){ $("infoName").textContent=p.name; $("infoNote").innerHTML=mdHtml(p.note||""); var a=$("infoLink"), on=!VIEWER&&!!(S.vault&&(p.file||p.name)); a.parentNode.style.display=on?"":"none"; a.href=obsUrl(p.file||p.name); }
   var rows=(VIEWER&&unkAt(ll.lat,ll.lon))?[["Position",fmtLL(ll)],["Unknown","This part of the world has not been revealed"]]:infoRows(ll);
   if(p&&p.info===false) rows=[];
   rows.forEach(function(r){ var dt=document.createElement("dt"), dd=document.createElement("dd"); dt.textContent=r[0]; dd.textContent=r[1]; dl.appendChild(dt); dl.appendChild(dd); });
@@ -293,9 +325,14 @@ function placeInfo(){
   el.style.transform="translate("+px.toFixed(0)+"px,"+py.toFixed(0)+"px)";
 }
 $("infoClose").addEventListener("click",hideInfo);
+$("pnLink").addEventListener("click",function(ev){ ev.preventDefault(); openObs(this.href); });
 $("infoDet").addEventListener("click",function(){ var p=S.pins[infoPin]; if(!p) return; setSnap(""); p.info=p.info===false; saveSettings(); if(pinSel===infoPin) showPin(); showInfo(infoLL,infoPin); });
 $("infoEdit").addEventListener("click",function(){ showTab("Editing"); var b=$("pinBox"); if(b&&!b.hidden){ b.scrollIntoView({block:"center",behavior:"smooth"}); $("pnName").focus(); } });
-$("infoLink").addEventListener("click",function(ev){ if(desk){ ev.preventDefault(); desk.openExternal(this.href); } });
+$("infoLink").addEventListener("click",function(ev){ ev.preventDefault(); openObs(this.href); });
+$("infoCopy").addEventListener("click",function(){ copyText($("infoLink").href); });
+$("infoNote").addEventListener("click",function(ev){ var a=ev.target.closest?ev.target.closest("a.wl"):null; if(!a) return; ev.preventDefault(); var n=a.dataset.note, k=noteKey(n), hit=-1;   // a [[link]] goes to the pin for that note if the world has one, otherwise to the note itself
+  S.pins.forEach(function(p,i){ if(hit<0&&(noteKey(p.file)===k||noteKey(p.name)===k)) hit=i; });
+  if(hit>=0) selectPin(hit,true); else if(!VIEWER&&S.vault) openObs(obsUrl(n)); });
 $("infoPin").addEventListener("click",function(){ if(!infoLL) return; var ll=infoLL; hideInfo(); pinMode="add"; pinAt(ll); });
 window.addEventListener("keydown",function(ev){ if(ev.key==="Escape"){ if(pinMode) setPinMode(""); else if(infoLL){ hideInfo(); } } });
 
@@ -374,7 +411,7 @@ if(VIEWER){ (function(){
 if(desk){ (function(){
   function openWhenFree(d){ if(generating){ setTimeout(function(){ openWhenFree(d); },300); return; } openWorldBlob(new Blob([d.bytes])); }
   desk.onOpenFile(openWhenFree);
-  $("pnLink").addEventListener("click",function(ev){ ev.preventDefault(); desk.openExternal(this.href); });
+
   $("loadH").setAttribute("accept",".worldsphere,.zip,.png,.jpg,.jpeg");
   desk.ready();
 })(); }

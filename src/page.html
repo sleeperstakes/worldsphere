@@ -112,9 +112,24 @@ button.danger:hover{border-color:#e07a6a;color:#f0a79b}
 .pin .lbl{font-size:calc(12px*(.72 + .28*var(--ps,1)));font-weight:500;color:#fff;text-shadow:0 0 3px #000,0 0 6px #000,0 1px 1px #000}
 .pin.sel .dot{box-shadow:0 0 0 2px #fff,0 0 0 4px rgba(0,0,0,.55)}
 #infoHead h3{margin:0 0 6px;font-family:var(--display);font-size:17px;font-weight:400}
-#infoNote{margin:0 0 8px;white-space:pre-wrap;max-height:170px;overflow:auto;line-height:1.4}
+#infoNote{margin:0 0 8px;max-height:260px;overflow:auto;line-height:1.45;padding-right:4px}
+.md>:first-child{margin-top:0}.md>:last-child{margin-bottom:0}
+.md p{margin:0 0 .6em}.md h1,.md h2,.md h3,.md h4,.md h5,.md h6{font-family:var(--display);font-weight:400;margin:.7em 0 .3em;line-height:1.2;border:0;padding:0}
+.md h1{font-size:1.35em}.md h2{font-size:1.22em}.md h3{font-size:1.12em}.md h4,.md h5,.md h6{font-size:1em;font-weight:600;font-family:inherit}
+.md ul,.md ol{margin:0 0 .6em;padding-left:1.4em}.md li{margin:.15em 0}.md li.task{list-style:none;margin-left:-1.2em}
+.md blockquote{margin:0 0 .6em;padding:.1em 0 .1em .8em;border-left:3px solid #7c6fd6;color:var(--muted)}
+.md blockquote.callout{background:rgba(124,111,214,.12);border-radius:0 6px 6px 0;padding:.4em .7em;color:inherit}
+.md code{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.9em;background:rgba(255,255,255,.08);border-radius:4px;padding:.05em .3em}
+.md pre{margin:0 0 .6em;padding:.5em .7em;background:rgba(0,0,0,.35);border-radius:6px;overflow:auto}.md pre code{background:none;padding:0}
+.md hr{border:0;border-top:1px solid var(--line);margin:.7em 0}
+.md mark{background:rgba(233,185,73,.35);color:inherit;border-radius:2px;padding:0 .1em}
+.md a{color:#a99cf5;text-decoration:underline;cursor:pointer}.md a.wl{text-decoration:none}.md a.wl:hover{text-decoration:underline}
+.md .tag{background:rgba(124,111,214,.22);color:#c3b9ff;border-radius:999px;padding:.02em .5em;font-size:.88em}
+.md table{border-collapse:collapse;margin:0 0 .6em;font-size:.95em}.md th,.md td{border:1px solid var(--line);padding:.2em .5em;text-align:left}
+.obs{display:flex;align-items:center;gap:12px;margin:0 0 10px}
+.linkbtn{border:0;background:none;padding:0;color:var(--muted);font:inherit;font-size:12px;text-decoration:underline;cursor:pointer}
 #infoNote:empty{display:none}
-#infoLink{display:inline-block;margin:0 0 10px;color:var(--sol)}
+#infoLink{color:var(--sol)}
 #infoHead+dl:not(:empty){border-top:1px solid var(--line);padding-top:10px}
 .painting .pins .pin{pointer-events:none;opacity:.6}
 .flat-wrap .pin .lbl{display:none}
@@ -289,7 +304,7 @@ select{background:var(--raised);border:1px solid var(--line);border-radius:6px;p
     <div class="pins" id="gPins"></div>
     <div class="infodot" id="infoDot" hidden></div>
     <div class="info" id="info" role="dialog" aria-label="This point" hidden>
-      <div id="infoHead" hidden><h3 id="infoName"></h3><p id="infoNote"></p><a id="infoLink" href="#">Open note in Obsidian</a></div>
+      <div id="infoHead" hidden><h3 id="infoName"></h3><div id="infoNote" class="md"></div><div class="obs"><a id="infoLink" href="#" target="_blank" rel="noopener">Open note in Obsidian</a><button id="infoCopy" class="linkbtn" title="Copies the note's obsidian:// link, to paste into your browser's address bar if the link cannot open Obsidian from here">Copy link</button></div></div>
       <dl id="infoRows"></dl>
       <div class="btns"><button id="infoPin">Add pin here</button><button id="infoEdit" hidden>Edit pin</button><button id="infoDet" hidden></button><button id="infoClose">Close</button></div>
     </div>
