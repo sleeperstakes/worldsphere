@@ -148,6 +148,7 @@ button.danger:hover{border-color:#e07a6a;color:#f0a79b}
 .labels{position:absolute;inset:0;pointer-events:none;overflow:hidden}
 .wlabel span{position:absolute;left:0;top:0;transform-origin:0 0;font-size:20px;line-height:1;white-space:pre;will-change:transform;pointer-events:auto;cursor:pointer;user-select:none}
 .painting .labels span,.placing .labels span{pointer-events:none}
+.moving .pins .pin,.moving .labels span{cursor:move}
 .detail a{color:var(--sol)}
 .detail code{display:block;font-size:11.5px;color:var(--muted);overflow-wrap:anywhere}
 .info{position:absolute;left:0;top:0;width:290px;max-width:calc(100% - 20px);background:rgba(13,14,26,.94);border:1px solid var(--line);border-radius:10px;padding:12px 14px;font-size:13px;box-shadow:0 8px 28px rgba(0,0,0,.5);z-index:3}
@@ -266,6 +267,7 @@ select{background:var(--raised);border:1px solid var(--line);border-radius:6px;p
       <button data-t="lightning" title="Paint lightning" aria-label="Paint lightning" aria-pressed="false"><svg viewBox="0 0 16 16" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.5 1.5 3.5 9h4l-1 5.5 6-7.500h-4z"/></svg></button>
       <button data-t="unknown" title="Mark unknown areas" aria-label="Mark unknown areas" aria-pressed="false"><svg viewBox="0 0 16 16" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.500" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1.5 8s2.500-4.500 6.500-4.500S14.500 8 14.500 8 12 12.500 8 12.500 1.500 8 1.500 8zM2.500 2.500l11 11"/><circle cx="8" cy="8" r="1.800"/></svg></button>
       <hr>
+      <button data-t="move" title="Select and move pins and labels" aria-label="Select and move pins and labels" aria-pressed="false"><svg viewBox="0 0 16 16" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 2l9.5 4.5-4 1.5-1.500 4z"/><path d="M9.5 9.5l3.500 4"/></svg></button>
       <button data-t="pin" title="Add a pin" aria-label="Add a pin" aria-pressed="false"><svg viewBox="0 0 16 16" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.500" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 14.500s4.500-4.800 4.500-8a4.500 4.500 0 0 0-9 0c0 3.200 4.500 8 4.500 8z"/><circle cx="8" cy="6.500" r="1.500"/></svg></button>
       <button data-t="label" title="Add a label" aria-label="Add a label" aria-pressed="false"><svg viewBox="0 0 16 16" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4.5V3h10v1.500M8 3v10M6 13h4"/></svg></button>
       <button data-t="select" title="Select an area" aria-label="Select an area" aria-pressed="false"><svg viewBox="0 0 16 16" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.500" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.500 2.500h11v11h-11z" stroke-dasharray="2.200 1.800"/></svg></button>
@@ -397,6 +399,7 @@ select{background:var(--raised);border:1px solid var(--line);border-radius:6px;p
       <div class="row"><label for="lbFont">Font</label><select id="lbFont" style="flex:1;min-width:0"></select></div>
       <div class="row"><label for="lbSize">Size</label><input id="lbSize" type="range" min="4" max="120" step="1"><span class="val" id="lbSizeV"></span></div>
       <div class="row"><label for="lbRot">Angle</label><input id="lbRot" type="range" min="-90" max="90" step="1"><span class="val" id="lbRotV"></span></div>
+      <div class="row"><label for="lbCurve">Curve</label><input id="lbCurve" type="range" min="-100" max="100" step="1"><span class="val" id="lbCurveV"></span></div>
       <div class="row"><label for="lbOp">Opacity</label><input id="lbOp" type="range" min="10" max="100" step="5"><span class="val" id="lbOpV"></span></div>
       <div class="row"><label for="lbCol">Colour</label><input id="lbCol" type="color" style="flex:none;width:44px;height:26px;padding:0;border:1px solid var(--line);border-radius:5px;background:none"></div>
       <div class="row"><label for="lbGlow">Glow colour</label><input id="lbGlow" type="color" style="flex:none;width:44px;height:26px;padding:0;border:1px solid var(--line);border-radius:5px;background:none"></div>
@@ -981,7 +984,7 @@ function setSnap(id){ if(VIEWER) return; var t=performance.now(), last=undoStack
   pushUndo({set:JSON.stringify({sea:S.sea,dry:S.dry,mistAt:S.mistAt,ltg:S.ltg,pal:S.pal,pins:S.pins,labels:S.labels,vault:S.vault,unkStyle:S.unkStyle,unkText:S.unkText,unkSize:S.unkSize,unkOp:S.unkOp,mistCol:S.mistCol,ltgCol:S.ltgCol}),id:id,t:t}); }
 function applySet(js){ var o=JSON.parse(js); S.sea=o.sea; S.dry=o.dry; S.mistAt=o.mistAt; S.ltg=o.ltg; S.pal=o.pal; S.pins=o.pins; S.vault=o.vault; if(o.labels){ S.labels=o.labels; lbSel=-1; buildLabels(); showLabel(); } if(o.unkStyle!=null){ S.unkStyle=o.unkStyle; S.unkText=o.unkText; S.unkSize=o.unkSize; S.unkOp=o.unkOp; syncUnk(); } if(o.mistCol){ S.mistCol=o.mistCol; S.ltgCol=o.ltgCol; syncWx(); }
   syncSea(); syncDry(); satCache=null; syncPal(); pinSel=-1; buildPins(); showPin(); $("vault").value=S.vault; if(clim){ calcShares(); legend(); } saveSettings(); render(true); }
-function capSet(ev){ var id=ev.target&&ev.target.id||""; if(id==="sea"||id==="dry"||id==="mist"||id==="mCol"||id==="lCol"||id==="vault"||id==="pnName"||id==="pnNote"||id==="pnFile"||id==="pnCol"||id==="pnSize"||id==="pnInfo"||id==="pnAlways"||id==="lbAlways"||id==="lbText"||id==="lbSize"||id==="lbRot"||id==="lbOp"||id==="lbCol"||id==="lbFont"||id==="lbGlow"||id==="lbGlowA"||id==="uStyle"||id==="uText"||id==="uSize"||id==="uOp"||id.indexOf("hue_")===0||id.indexOf("pc_")===0) setSnap(id); }
+function capSet(ev){ var id=ev.target&&ev.target.id||""; if(id==="sea"||id==="dry"||id==="mist"||id==="mCol"||id==="lCol"||id==="vault"||id==="pnName"||id==="pnNote"||id==="pnFile"||id==="pnCol"||id==="pnSize"||id==="pnInfo"||id==="pnAlways"||id==="lbAlways"||id==="lbText"||id==="lbSize"||id==="lbRot"||id==="lbCurve"||id==="lbOp"||id==="lbCol"||id==="lbFont"||id==="lbGlow"||id==="lbGlowA"||id==="uStyle"||id==="uText"||id==="uSize"||id==="uOp"||id.indexOf("hue_")===0||id.indexOf("pc_")===0) setSnap(id); }
 document.addEventListener("input",capSet,true); document.addEventListener("change",capSet,true);
 document.addEventListener("click",function(ev){ var id=ev.target&&ev.target.id||""; if(id==="palReset"||id==="pnDel"||id==="lbDel"||id.indexOf("pcr_")===0) setSnap(""); },true);
 function restoreLayers(L){ bioOv.set(L.bio); dP.set(L.dp); mistP.set(L.mist); mistPainted(); if(L.unk){ unkP.set(L.unk); unkPainted(); pushUnk(); } if(L.ltg){ ltgP.set(L.ltg); ltgPainted(); if(gView) gView.setLtg(ltgP); } if(gView){ gView.setBio(bioOv); gView.setMist(mistP); } applyRain(); calcShares(); legend(); saveLayersSoon(); }
@@ -1324,12 +1327,14 @@ function syncBrush(){
   $("toolNote").textContent=b.tool==="crater"?"One click, one crater":b.tool==="erode"?"Brush over land, then let go: rivers cut valleys only there":""; $("toolbar").hidden=!dragPaint; $("startPaint").textContent=dragPaint?"Hide brushes":"Show brushes";
 }
 /* ---------- The strip of tools down the left of the globe ---------- */
-var TOOLN={turn:"Turn",raise:"Raise land",lower:"Lower land",smooth:"Smooth",flatten:"Flatten",crater:"Crater",erode:"Erode",biome:"Paint biomes",rain:"Paint rainfall",mist:"Paint mist",lightning:"Paint lightning",unknown:"Unknown areas",pin:"Add a pin",label:"Add a label",select:"Select an area"};
-function curTool(){ return lbMode==="add"?"label":pinMode==="add"?"pin":selMode?"select":!dragPaint?"turn":S.pmode==="terrain"?S.brush.tool:S.pmode; }
+var TOOLN={turn:"Turn",raise:"Raise land",lower:"Lower land",smooth:"Smooth",flatten:"Flatten",crater:"Crater",erode:"Erode",biome:"Paint biomes",rain:"Paint rainfall",mist:"Paint mist",lightning:"Paint lightning",unknown:"Unknown areas",pin:"Add a pin",label:"Add a label",select:"Select an area",move:"Select and move"};
+function mvOn(){ return mvMode&&!pinMode&&!lbMode&&!selMode&&!dragPaint; }
+function curTool(){ return mvOn()?"move":lbMode==="add"?"label":pinMode==="add"?"pin":selMode?"select":!dragPaint?"turn":S.pmode==="terrain"?S.brush.tool:S.pmode; }
 function syncTools(){ var c=curTool(); Array.prototype.forEach.call(document.querySelectorAll("#tools button"),function(b){ b.setAttribute("aria-pressed",b.dataset.t===c?"true":"false"); }); $("toolName").textContent=TOOLN[c]||""; }
 function pickTool(t){
-  if(pinMode) setPinMode(""); if(lbMode) setLbMode(""); if(selMode&&t!=="select"){ selMode=false; syncSel(); }
-  if(t==="turn"){ dragPaint=false; applyDrag(); }
+  if(pinMode) setPinMode(""); if(lbMode) setLbMode(""); if(selMode&&t!=="select"){ selMode=false; syncSel(); } mvMode=(t==="move"); gWrap.classList.toggle("moving",mvMode);
+  if(t==="move"){ dragPaint=false; applyDrag(); showTab("Editing"); say("Click a pin or a label to select it; drag it to move it. Drag anywhere else to turn the globe."); }
+  else if(t==="turn"){ dragPaint=false; applyDrag(); }
   else if(t==="pin"){ dragPaint=false; applyDrag(); showTab("Editing"); setPinMode("add"); }
   else if(t==="label"){ dragPaint=false; applyDrag(); showTab("Editing"); setLbMode("add"); }
   else if(t==="select"){ dragPaint=false; applyDrag(); selMode=true; syncSel(); }
@@ -1357,7 +1362,7 @@ function undoUi(){ document.querySelectorAll(".undoBtn").forEach(function(el){ e
 if(VIEWER) document.querySelectorAll(".gUndo").forEach(function(el){ el.remove(); });
 
 /* ---------- Globe and flat map interaction ---------- */
-var ptrs={}, moved=0, pinch=0, mid=null, spaceDown=false, dragKind="";
+var ptrs={}, moved=0, pinch=0, mid=null, spaceDown=false, dragKind="", mvMode=false, mvPin=-1, mvObj=null;
 function local(ev,el){ var r=el.getBoundingClientRect(); return {x:ev.clientX-r.left, y:ev.clientY-r.top}; }
 function globeDir(ev){ var q=local(ev,gWrap), ll=unproj(q.x,q.y,geom()); return ll?dirOf(ll):null; }
 function turn(dx,dy){ var R=geom().R; view.lon=wrapLon(view.lon-dx/R/RAD); view.lat=Math.max(-89,Math.min(89,view.lat+dy/R/RAD)); }
@@ -1366,6 +1371,11 @@ gCan.addEventListener("pointerdown",function(ev){
   probe(ev,true); gCan.setPointerCapture(ev.pointerId); ptrs[ev.pointerId]={x:ev.clientX,y:ev.clientY}; moved=0; pinch=0; mid=null;
   if(Object.keys(ptrs).length>1){ endStroke(); dragKind="turn"; return; }
   dragKind="turn";
+  if(mvOn() && ev.button===0){ var mo=mvPin>=0?S.pins[mvPin]:lbHit>=0?S.labels[lbHit]:null, isPin=mvPin>=0, mi=isPin?mvPin:lbHit; mvPin=-1;   /* the select tool: pressing on a pin or a label picks it up; the spot grabbed stays under the pointer */
+    if(mo){ hideInfo(); if(isPin){ lbHit=-1; if(pinSel!==mi){ pinSel=mi; buildPins(); showPin(); } if(lbSel>=0){ lbSel=-1; buildLabels(); showLabel(); } } else { if(pinSel>=0){ pinSel=-1; buildPins(); showPin(); } if(lbSel!==mi) selectLabel(mi,false); }
+      var mq0=local(ev,gWrap), mp0=proj(mo.lat,mo.lon,geom()); mvObj={o:mo,pin:isPin,dx:mp0.x-mq0.x,dy:mp0.y-mq0.y,snap:false}; dragKind="mv"; render(); }
+    else if(pinSel>=0||lbSel>=0){ mvObj={clear:true}; }
+    return; }
   if(selMode && ev.button===0){ var sq=local(ev,gWrap), s0=unproj(sq.x,sq.y,geom()); if(s0){ dragKind="sel"; selStart=s0; setSel(s0,s0); } return; }
   if(dragPaint && ev.button===0 && !spaceDown){ var c=globeDir(ev); dragKind=(c && beginStroke(c,pressureOf(ev)))?"paint":"none"; }
 });
@@ -1381,11 +1391,16 @@ gCan.addEventListener("pointermove",function(ev){
     pinch=d; mid=m; render(); return;
   }
   var dx=ev.clientX-p.x, dy=ev.clientY-p.y; p.x=ev.clientX; p.y=ev.clientY; moved+=Math.abs(dx)+Math.abs(dy);
+  if(dragKind==="mv"&&mvObj){ if(moved<4) return; var vq=local(ev,gWrap), vl=unproj(vq.x+mvObj.dx,vq.y+mvObj.dy,geom()); if(vl){ if(!mvObj.snap){ setSnap(""); mvObj.snap=true; } mvObj.o.lat=vl.lat; mvObj.o.lon=vl.lon; render(); } return; }
   if(dragKind==="sel"){ var mq=local(ev,gWrap), ml=unproj(mq.x,mq.y,geom()); if(ml){ setSel(selStart,ml); syncSel(); render(); } return; }
   if(dragKind==="paint"){ var c=globeDir(ev); hover=c; if(c){ strokeTo(c,pressureOf(ev)); flushDirty(); } else lastDir=null; render("lazy"); return; }
   if(dragKind==="turn"){ turn(dx,dy); render(); }
 });
-function up(ev){ if(!ptrs[ev.pointerId]) return; delete ptrs[ev.pointerId]; pinch=0; mid=null; if(dragKind==="sel"){ dragKind=""; endSel(); return; } if(dragKind==="paint") endStroke(); else if(ev.type==="pointerup"&&moved<5&&(pinMode||lbMode)){ var pq=local(ev,gWrap), pl=unproj(pq.x,pq.y,geom()); if(pl) pinAt(pl); } else if(ev.type==="pointerup"&&moved<5&&dragKind==="turn"&&!dragPaint){ var iq=local(ev,gWrap), il=unproj(iq.x,iq.y,geom()); if(il) showInfo(il); else hideInfo(); } dragKind=""; }
+function up(ev){ if(!ptrs[ev.pointerId]) return; delete ptrs[ev.pointerId]; pinch=0; mid=null;
+  if(mvOn()){ var mv=mvObj; mvObj=null; lbHit=-1; if(dragKind==="mv"&&mv){ if(mv.snap){ saveSettings(); if(mv.pin) showPin(); say((mv.pin?"Pin":"Label")+" moved"); } var bx=$(mv.pin?"pinBox":"lbBox"); if(bx&&!bx.hidden&&!mv.snap) bx.scrollIntoView({block:"nearest",behavior:"smooth"}); }
+    else if(mv&&mv.clear&&moved<5&&ev.type==="pointerup"){ pinSel=-1; lbSel=-1; buildPins(); showPin(); buildLabels(); showLabel(); render(); }
+    dragKind=""; return; }
+  if(dragKind==="sel"){ dragKind=""; endSel(); return; } if(dragKind==="paint") endStroke(); else if(ev.type==="pointerup"&&moved<5&&(pinMode||lbMode)){ var pq=local(ev,gWrap), pl=unproj(pq.x,pq.y,geom()); if(pl) pinAt(pl); } else if(ev.type==="pointerup"&&moved<5&&dragKind==="turn"&&!dragPaint){ var iq=local(ev,gWrap), il=unproj(iq.x,iq.y,geom()); if(il) showInfo(il); else hideInfo(); } dragKind=""; }
 gCan.addEventListener("pointerup",up); gCan.addEventListener("pointercancel",up);
 gCan.addEventListener("pointerleave",function(){ $("probe").hidden=true; if(!painting && hover){ hover=null; render(true); } });
 function setZoom(z){ view.zoom=Math.max(0.35,Math.min(10,z)); render(); }
