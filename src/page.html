@@ -736,7 +736,7 @@ function makeView(canvas){
   var pollA=false, pollB=false, poll=setInterval(function(){ var a=fin(P0), b=fin(P1);
     if(a&&!pollA){ pollA=true; render(true); }
     if((b||P1.bad)&&!pollB){ pollB=true; if(b){ render(true); warm(6); } ldReady("gfx"); }
-    if((a||P0.bad)&&pollB) clearInterval(poll); },40);
+    if((a||P0.bad)&&pollB){ clearInterval(poll); setTimeout(function(){ try{ if(!P2) P2=start(FRAG,["CLOUDS","HORIZON"]); }catch(e){} },6000); } },40);   /* once everything on screen is ready, the orbit camera's program starts building quietly, so the first picture from orbit does not have to wait for it */
   function exportProg(){ if(!P2) P2=start(FRAG,["CLOUDS","HORIZON"]); return fin(P2,true)?P2:null; }
   function use(P){ gl.useProgram(P.p); U=P.u; }
   var buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER,buf);
@@ -844,9 +844,12 @@ function makeView(canvas){
       gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,w,hh,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
       gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);
       gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,ftex,0); fw=0; fh=0;
-      var px=new Uint8ClampedArray(w*hh*4), PX=(!fast&&(S.mistAt!=null||mistAny)&&exportProg())||P0; if(!fin(PX,true)) return null; use(PX); uniforms(1,w,hh,1); gl.uniform1f(U.uProj,proj||0); gl.uniform1f(U.uLon0,(lon0||0)*RAD); gl.clearColor(0,0,0,0); gl.clear(gl.COLOR_BUFFER_BIT); gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
+      var px=new Uint8ClampedArray(w*hh*4), PX=P0; if(!fin(PX,true)) return null;
+      if(!fast&&(S.mistAt!=null||mistAny||ltgAny||unkFog())&&fin(P1)){ try{ cloudSet(2048).full=false; bakeClouds(2048,0,1,false); }catch(e){} gl.bindFramebuffer(gl.FRAMEBUFFER,fbo); }   /* mist on the saved picture: the whole planet's mist is drawn afresh at the finer size with the program already in use, so nothing new has to be built */
+      use(PX); uniforms(1,w,hh,1); gl.uniform1f(U.uProj,proj||0); gl.uniform1f(U.uLon0,(lon0||0)*RAD); gl.clearColor(0,0,0,0); gl.clear(gl.COLOR_BUFFER_BIT); gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
       gl.readPixels(0,0,w,hh,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array(px.buffer)); gl.bindFramebuffer(gl.FRAMEBUFFER,null); return px;
     },
+    orbitReady:function(){ if(!P2) P2=start(FRAG,["CLOUDS","HORIZON"]); return P2.bad?-1:fin(P2,false)?1:0; },   // the orbit camera's program: 1 ready, 0 still being built, -1 cannot be built here
     horizonPixels:function(w,hh,o){   // a picture from low orbit above the middle of the globe's view, looking towards the planet's edge
       if(w>gl.getParameter(gl.MAX_TEXTURE_SIZE)) return null; o=o||{};
       var alt=o.alt||0.3, fov=o.fov||0.5, hd=(o.heading||0)*RAD, roll=(o.roll||0)*RAD, hor=o.horizon==null?0.45:o.horizon;
@@ -1190,13 +1193,17 @@ function drawPrev(){   // a small copy of what Export will save, kept up to date
 ["expMode","expProj","expCentre"].forEach(function(id){ $(id).addEventListener("change",prevSoon); });
 (function(){ var sd=document.querySelector(".side"); if(sd) sd.addEventListener("scroll",prevSoon,{passive:true}); })();
 function exportOrbit(){   // a wide picture from low orbit: the planet's edge, the air glowing along it, cloud close enough to show its texture
-  withBusy("Drawing the picture from orbit…",function(){
-    var keep={view:S.view,band:S.band,hi:S.hi}, w=2560, hh=1440, px;
-    exporting=true; S.view="sat"; S.band=false; S.hi=-1;
-    try{ px=gView.horizonPixels(w,hh,{alt:0.14,roll:-10}); }catch(e){ px=null; } if(!px){ w=1280; hh=720; try{ px=gView.horizonPixels(w,hh,{alt:0.14,roll:-10}); }catch(e2){ px=null; } }
-    S.view=keep.view; S.band=keep.band; S.hi=keep.hi; exporting=false; render(true);
-    if(!px){ say("This browser could not build the image."); return null; }
-    return toPng(px,w,hh).then(function(blob){ saveFile("world-"+S.gen.seed+"-from-orbit.png",blob); }); });
+  withBusy("Getting the orbit camera ready…",function(){
+    return new Promise(function(res){ var t0=performance.now(); (function wait(){ var st; try{ st=gView.orbitReady(); }catch(e){ st=-1; }   /* the camera's program may still be building; the page stays alive while it does */
+      if(st===0&&performance.now()-t0<120000){ setTimeout(wait,250); return; }
+      if(st!==1){ say(st===0?"The orbit camera is still getting ready on this computer. Try again in a minute.":"This browser could not build the orbit camera."); res(); return; }
+      $("busyMsg").textContent="Drawing the picture from orbit…";
+      setTimeout(function(){ var keep={view:S.view,band:S.band,hi:S.hi}, w=2560, hh=1440, px;
+        exporting=true; S.view="sat"; S.band=false; S.hi=-1;
+        try{ px=gView.horizonPixels(w,hh,{alt:0.14,roll:-10}); }catch(e){ px=null; } if(!px){ w=1280; hh=720; try{ px=gView.horizonPixels(w,hh,{alt:0.14,roll:-10}); }catch(e2){ px=null; } }
+        S.view=keep.view; S.band=keep.band; S.hi=keep.hi; exporting=false; render(true);
+        if(!px){ say("This browser could not build the image."); res(); return; }
+        toPng(px,w,hh).then(function(blob){ saveFile("world-"+S.gen.seed+"-from-orbit.png",blob); res(); },function(){ say("This browser could not build the image."); res(); }); },60); })(); }); });
 }
 $("expOrb").addEventListener("click",exportOrbit);
 $("expMap").addEventListener("click",function(){ exportPicture(false); });
