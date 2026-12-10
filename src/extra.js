@@ -192,16 +192,19 @@ function buildLabels(){ var box=$("gLabels"), ul=$("lbList"); box.innerHTML=""; 
     var li=document.createElement("li"), b=document.createElement("button"); b.type="button"; b.className=i===lbSel?"sel":""; b.textContent=L.text||"(empty)"; b.addEventListener("click",function(){ selectLabel(i,true); }); li.appendChild(b); ul.appendChild(li); });
   if(!S.labels.length){ var e=document.createElement("li"); e.className="small"; e.textContent="No labels yet. Press Add label, then click the globe."; ul.appendChild(e); } }
 gCan.addEventListener("pointerup",function(){ var i=lbHit; lbHit=-1; if(i<0||moved>=5||dragPaint||pinMode||lbMode||selMode||mvOn()||!S.labels[i]) return; hideInfo(); showTab("Editing"); selectLabel(i,false); var bx=$("lbBox"); if(bx&&!bx.hidden) bx.scrollIntoView({block:"center",behavior:"smooth"}); });
+function lbLine(L,tot){   // the line a label is written along: k is how much of the globe one unit of the letters covers, at(a) gives where a letter sits and the way it reads
+    var la=L.lat*RAD, lo=L.lon*RAD, c1=Math.cos(la), s1=Math.sin(la), co=Math.cos(lo), so=Math.sin(lo), th=(L.rot||0)*RAD, ct=Math.cos(th), st=Math.sin(th);
+    var P=[c1*so,s1,c1*co], T=[co*ct-s1*so*st, c1*st, -so*ct-s1*co*st], k=lbPt(L)/3*RAD/20;
+    var cv=Math.max(-100,Math.min(100,L.curve||0)), Y0=[T[1]*P[2]-T[2]*P[1],T[2]*P[0]-T[0]*P[2],T[0]*P[1]-T[1]*P[0]], bend=cv/100*5.6, len=Math.max(1e-4,tot*k), rho=Math.atan2(len,Math.abs(bend)), sg=cv<0?-1:1, sr2=Math.sin(rho), cr2=Math.cos(rho), C=[cr2*P[0]+sg*sr2*Y0[0],cr2*P[1]+sg*sr2*Y0[1],cr2*P[2]+sg*sr2*Y0[2]];
+    function at(a){ if(!cv){ var ca=Math.cos(a), sa=Math.sin(a); return [[P[0]*ca+T[0]*sa,P[1]*ca+T[1]*sa,P[2]*ca+T[2]*sa],[-P[0]*sa+T[0]*ca,-P[1]*sa+T[1]*ca,-P[2]*sa+T[2]*ca]]; }   // where a letter sits (first) and the way it reads (second), a given distance along the line. With no curve the line is the straightest one across the globe; with a curve it is a circle drawn round a point off to one side, tighter the more curve is asked for
+      var t=-sg*a/sr2, c=Math.cos(t), s=Math.sin(t), CxP=[C[1]*P[2]-C[2]*P[1],C[2]*P[0]-C[0]*P[2],C[0]*P[1]-C[1]*P[0]], d=cr2*(1-c), Q=[P[0]*c+CxP[0]*s+C[0]*d,P[1]*c+CxP[1]*s+C[1]*d,P[2]*c+CxP[2]*s+C[2]*d], f=-sg/sr2;
+      return [Q,[(C[1]*Q[2]-C[2]*Q[1])*f,(C[2]*Q[0]-C[0]*Q[2])*f,(C[0]*Q[1]-C[1]*Q[0])*f]]; }
+    return {k:k,at:at}; }
 function placeLabels(){ if(!lbEls.length) return; var g=geom(), f0=view.lat*RAD, l0=view.lon*RAD, cf=Math.cos(f0), sf=Math.sin(f0), cl=Math.cos(l0), sl=Math.sin(l0), cr=Math.cos(g.roll||0), sr=Math.sin(g.roll||0);
   function scr(v){ var x1=v[0]*cl-v[2]*sl, z1=v[0]*sl+v[2]*cl, y2=v[1]*cf-z1*sf; return [(x1*cr+y2*sr)*g.R, -(-x1*sr+y2*cr)*g.R, v[1]*sf+z1*cf]; }   // where a direction from the planet's centre lands on screen; the third number is how squarely it faces the viewer
   $("gLabels").style.clipPath="circle("+g.R.toFixed(1)+"px at "+g.cx.toFixed(1)+"px "+g.cy.toFixed(1)+"px)";   /* nothing may hang off the edge of the globe */
   S.labels.forEach(function(L,i){ var rec=lbEls[i]; if(!rec) return;
-    var la=L.lat*RAD, lo=L.lon*RAD, c1=Math.cos(la), s1=Math.sin(la), co=Math.cos(lo), so=Math.sin(lo), th=(L.rot||0)*RAD, ct=Math.cos(th), st=Math.sin(th);
-    var P=[c1*so,s1,c1*co], T=[co*ct-s1*so*st, c1*st, -so*ct-s1*co*st], k=lbPt(L)/3*RAD/20, acc=0, op=(L.op==null?85:L.op)/100;
-    var cv=Math.max(-100,Math.min(100,L.curve||0)), Y0=[T[1]*P[2]-T[2]*P[1],T[2]*P[0]-T[0]*P[2],T[0]*P[1]-T[1]*P[0]], bend=cv/100*5.6, len=Math.max(1e-4,rec.tot*k), rho=Math.atan2(len,Math.abs(bend)), sg=cv<0?-1:1, sr2=Math.sin(rho), cr2=Math.cos(rho), C=[cr2*P[0]+sg*sr2*Y0[0],cr2*P[1]+sg*sr2*Y0[1],cr2*P[2]+sg*sr2*Y0[2]];
-    function at(a){ if(!cv){ var ca=Math.cos(a), sa=Math.sin(a); return [[P[0]*ca+T[0]*sa,P[1]*ca+T[1]*sa,P[2]*ca+T[2]*sa],[-P[0]*sa+T[0]*ca,-P[1]*sa+T[1]*ca,-P[2]*sa+T[2]*ca]]; }   // where a letter sits (first) and the way it reads (second), a given distance along the line. With no curve the line is the straightest one across the globe; with a curve it is a circle drawn round a point off to one side, tighter the more curve is asked for
-      var t=-sg*a/sr2, c=Math.cos(t), s=Math.sin(t), CxP=[C[1]*P[2]-C[2]*P[1],C[2]*P[0]-C[0]*P[2],C[0]*P[1]-C[1]*P[0]], d=cr2*(1-c), Q=[P[0]*c+CxP[0]*s+C[0]*d,P[1]*c+CxP[1]*s+C[1]*d,P[2]*c+CxP[2]*s+C[2]*d], f=-sg/sr2;
-      return [Q,[(C[1]*Q[2]-C[2]*Q[1])*f,(C[2]*Q[0]-C[0]*Q[2])*f,(C[0]*Q[1]-C[1]*Q[0])*f]]; }
+    var ln=lbLine(L,rec.tot), k=ln.k, at=ln.at, acc=0, op=(L.op==null?85:L.op)/100;
     if(!L.always&&!(i===lbSel&&!VIEWER)){ var hpx=k*20*g.R, vp=2*Math.min(g.cx,g.cy);   // zoom levels: a label shows while its letters are between readable and overwhelming. Small ones wait until you close in; big ones fade away once they would fill the view
       op*=Math.max(0,Math.min(1,(hpx-7)/3))*Math.max(0,Math.min(1,(0.26*vp-hpx)/(0.08*vp))); }
     if(op>0.004&&!L.always&&!(i===lbSel&&!VIEWER)){ var sum=0, cnt=0, a2=0, mg=Math.max(28,k*45*g.R), W2=2*g.cx, H2=2*g.cy;   // a label that is not wholly in view fades: each letter counts for less as it nears the edge of the screen or turns over the rim of the globe
@@ -432,3 +435,37 @@ if(desk){ (function(){
   $("loadH").setAttribute("accept",".worldsphere,.zip,.png,.jpg,.jpeg");
   desk.ready();
 })(); }
+
+/* ---------- Pins and labels on exported maps ----------
+   Drawn over the picture after the map itself, following the same projection. Which ones show follows the zoom rules, reckoned as if the picture filled a screen. */
+function mapXY(pj,lon0,area,lat,lon,w,h){ var la=lat*RAD, lo, q0, q1, PI=Math.PI;
+  if(area){ var u=(((lon-sel.lonW)%360)+360)%360/Math.max(1e-6,sel.dLon); if(u>1.5) u-=360/Math.max(1e-6,sel.dLon); return [u*w,(sel.latS+sel.dLat-lat)/Math.max(1e-6,sel.dLat)*h]; }
+  lo=((((lon-(pj?lon0:0))%360)+540)%360-180)*RAD;
+  if(pj===0){ q0=lo/(2*PI); q1=la/PI; }
+  else if(pj===1){ q0=lo/(2*PI); q1=Math.log(Math.tan(PI/4+Math.max(-1.55,Math.min(1.55,la))/2))/(2*PI); if(Math.abs(q1)>0.5) return null; }
+  else if(pj===2){ var th=la; for(var i=0;i<12;i++){ var f=2*th+Math.sin(2*th)-PI*Math.sin(la), d=2+2*Math.cos(2*th); if(Math.abs(d)<1e-6) break; th-=f/d; } q1=Math.sin(th)/2; q0=lo*Math.cos(th)/(2*PI); }
+  else if(pj===3){ var t=Math.asin(0.8660254*Math.sin(la)), a=t*t, b=a*a*a; q0=2*lo*Math.cos(t)/(1.7320508*(1.340264-0.243318*a+b*(0.006251+0.034164*a)))/5.41326; q1=t*(1.340264-0.081106*a+b*(0.000893+0.003796*a))/2.63474; }
+  else if(pj===4){ var sx=lo<0?-1:1, lr=lo-sx*PI/2; q0=sx*(Math.cos(la)*Math.sin(lr)*sx/4+0.25); q1=Math.sin(la)/2; }
+  else { var sp=la>=0?-1:1, rr=1-Math.abs(la)/(PI/2), cx=rr*Math.sin(lo), cy=(sp<0?-1:1)*rr*Math.cos(lo); q0=sp*(cx*sp/4+0.25); q1=cy/2; }
+  return [(q0+0.5)*w,(0.5-q1)*h]; }
+function drawMarks(ctx,w,h,pj,lon0,area){
+  if(!S.pins.length&&!S.labels.length) return;
+  var Wr=area?sel.dLat*RAD*w/h:2*Math.PI, ppr=w/Wr, s=Math.max(w/1800,h/900), zoomEq=ppr/s/280, vp=Math.min(w,h), cl=function(v){ return Math.max(0,Math.min(1,v)); };
+  ctx.save(); ctx.textAlign="center"; ctx.textBaseline="middle";
+  S.labels.forEach(function(L){ var chars=Array.from(L.text||""), fam=(LBFONTS[L.font|0]||LBFONTS[0])[1], ws=[], tot=0; lbCv.font="20px "+fam; chars.forEach(function(ch){ var cw=lbCv.measureText(ch).width+2.8; ws.push(cw); tot+=cw; });
+    var ln=lbLine(L,tot), k=ln.k, op=(L.op==null?85:L.op)/100, hpx=k*20*ppr, acc=0, ga=L.glowA==null?60:L.glowA; if(!L.always) op*=cl((hpx/s-7)/3)*cl((0.26*vp-hpx)/(0.08*vp)); if(op<=0.004) return;
+    ctx.globalAlpha=op; ctx.fillStyle=L.color||"#ffffff";
+    chars.forEach(function(ch,n){ var a=(acc+ws[n]/2-tot/2)*k; acc+=ws[n]; if(!ch.trim()) return;
+      var qx=ln.at(a), Q=qx[0], X=qx[1], ep=0.004, Q2=[Q[0]+X[0]*ep,Q[1]+X[1]*ep,Q[2]+X[2]*ep], ll=function(v){ var m=Math.hypot(v[0],v[1],v[2]); return [Math.asin(Math.max(-1,Math.min(1,v[1]/m)))/RAD,Math.atan2(v[0],v[2])/RAD]; }, g1=ll(Q), g2=ll(Q2), p1=mapXY(pj,lon0,area,g1[0],g1[1],w,h), p2=mapXY(pj,lon0,area,g2[0],g2[1],w,h);
+      if(!p1||!p2) return; var dx=p2[0]-p1[0], dy=p2[1]-p1[1], dd=Math.hypot(dx,dy), sc=dd/(ep*ppr); if(sc>4||sc<0.2) return;   // a letter split across the edge of the map is left out
+      var fs=20*k*ppr*Math.max(0.6,Math.min(2.2,sc)); ctx.save(); ctx.translate(p1[0],p1[1]); ctx.rotate(Math.atan2(dy,dx)); ctx.font=fs.toFixed(1)+"px "+fam;
+      if(ga>0){ ctx.shadowColor=L.glow||"#000000"; ctx.shadowBlur=ga/10*fs/20+1; ctx.fillText(ch,0,0); } ctx.fillText(ch,0,0); ctx.restore(); }); });
+  var need=1/Math.pow(Math.max(0.2,zoomEq),0.9), shown=[], order=[], sol=(getComputedStyle(document.documentElement).getPropertyValue("--sol")||"").trim()||"#f2b84b";
+  S.pins.forEach(function(p,i){ var q=mapXY(pj,lon0,area,p.lat,p.lon,w,h); if(q&&q[0]>=0&&q[0]<=w&&q[1]>=0&&q[1]<=h) order.push({p:p,i:i,q:q,sz:p.size||1,keep:!!p.always}); });
+  order.sort(function(a,b){ return (b.keep-a.keep)||(b.sz-a.sz)||(a.i-b.i); });
+  ctx.textAlign="left"; ctx.globalAlpha=1;
+  order.forEach(function(o){ if(!o.keep){ if(o.sz<need-0.001) return; for(var j=0;j<shown.length;j++){ var t=shown[j], gap=(14+6*(t.sz+o.sz))*s, dx=t.q[0]-o.q[0], dy=t.q[1]-o.q[1]; if(dx*dx+dy*dy<gap*gap) return; } }
+    shown.push(o); var r=5.5*o.sz*s, fs=12*(0.72+0.28*o.sz)*s; ctx.save();
+    ctx.beginPath(); ctx.arc(o.q[0],o.q[1],r+1.5*s,0,7); ctx.fillStyle="rgba(255,255,255,.4)"; ctx.fill(); ctx.beginPath(); ctx.arc(o.q[0],o.q[1],r+0.5*s,0,7); ctx.fillStyle="#0b0b14"; ctx.fill(); ctx.beginPath(); ctx.arc(o.q[0],o.q[1],Math.max(0.5,r-1.5*s),0,7); ctx.fillStyle=o.p.color||sol; ctx.fill();
+    ctx.font="500 "+fs.toFixed(1)+"px 'IBM Plex Sans',system-ui,sans-serif"; ctx.shadowColor="#000"; ctx.shadowBlur=4*s; ctx.fillStyle="#fff"; ctx.fillText(o.p.name||"",o.q[0]+r+5*s,o.q[1]); ctx.fillText(o.p.name||"",o.q[0]+r+5*s,o.q[1]); ctx.restore(); });
+  ctx.restore(); }
